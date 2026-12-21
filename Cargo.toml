@@ -3,10 +3,15 @@ resolver = "2"
 members = ["crates/core", "crates/data", "crates/proto", "crates/cli", "crates/icon", "crates/server", "crates/tip"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 publish = false
 license = "0BSD"
 
 [profile.release]
 debug = 1
+# DLL はアプリの中で動く。中の panic を guard で受け止めてアプリを巻き込まないため、abort にしないこと
+panic = "unwind"
+
+[profile.dev]
+panic = "unwind"

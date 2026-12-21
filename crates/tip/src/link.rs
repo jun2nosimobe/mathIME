@@ -20,7 +20,9 @@ use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 /// 1 往復 (書く・読む) に待つ長さの合計。ふだんは 1 ミリ秒もかからない。
 const PATIENCE: Duration = Duration::from_millis(400);
 /// つながらなかったり、返事が無かったりしたときに、次に試すまで。この間は、キーをすぐアプリに渡す。
+/// 続けて失敗するたびに倍にし、MAX_RETRY で止める (固まった exe を、1 秒ごとに待ちに行かないため)。
 const RETRY: Duration = Duration::from_secs(1);
+const MAX_RETRY: Duration = Duration::from_secs(60);
 /// 起動しても使えなかったときに、次に起動するまで。続けて失敗するたびに倍にする。
 const RELAUNCH: Duration = Duration::from_secs(10);
 /// 起動してから使えるようになるまでに、待ってよい長さ。
@@ -120,6 +122,8 @@ pub struct Link {
     pipe: Option<Pipe>,
     /// 最後に、つながらなかったか返事が無かったとき。
     failed: Option<Instant>,
+    /// 続けて失敗した回数。つながったら 0 に戻す。
+    misses: u32,
     launched: Option<Instant>,
     /// 起動しても使えなかった、続けての回数。
     tries: u32,
@@ -131,7 +135,7 @@ impl Link {
         if self.pipe.is_some() {
             return true;
         }
-        if self.failed.is_some_and(|t| t.elapsed() < RETRY) {
+        if self.failed.is_some_and(|t| t.elapsed() < self.retry()) {
             return false;
         }
         self.failed = None;
@@ -147,16 +151,29 @@ impl Link {
                     return true;
                 }
             }
+            // 待っている間に返事が無かったときは、もう数えてある
+            if self.failed.is_none() {
+                self.fail();
+            }
         }
-        self.failed = Some(Instant::now());
         false
+    }
+
+    /// 次に試すまでの間。
+    fn retry(&self) -> Duration {
+        (RETRY * 2u32.pow(self.misses.saturating_sub(1).min(6))).min(MAX_RETRY)
+    }
+
+    fn fail(&mut self) {
+        self.failed = Some(Instant::now());
+        self.misses = self.misses.saturating_add(1);
     }
 
     fn connect(&mut self) -> bool {
         self.pipe = Pipe::open().ok();
         let connected = self.ask(Event::Hello).is_some();
         if connected {
-            (self.launched, self.tries) = (None, 0);
+            (self.launched, self.tries, self.misses) = (None, 0, 0);
         }
         connected
     }
@@ -202,7 +219,7 @@ impl Link {
             Err(error) => {
                 self.pipe = None;
                 if error.kind() == ErrorKind::TimedOut {
-                    self.failed = Some(Instant::now());
+                    self.fail();
                 }
                 None
             }
@@ -281,5 +298,23 @@ fn launch() -> Result<()> {
             }
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_longer_after_each_failure() {
+        let mut link = Link::default();
+        let mut waits = Vec::new();
+        for _ in 0..9 {
+            link.fail();
+            waits.push(link.retry().as_secs());
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+        link.misses = 0;
+        assert_eq!(link.retry(), RETRY);
     }
 }

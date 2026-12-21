@@ -32,3 +32,5 @@ $zip = "$out.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path $out -DestinationPath $zip -CompressionLevel Optimal
 '{0} ({1:N1} MB)' -f $zip, ((Get-Item $zip).Length / 1MB)
+# リリースの説明に載せる (落とした zip が本物か、利用者が確かめられるように)
+'SHA-256: {0}' -f (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()

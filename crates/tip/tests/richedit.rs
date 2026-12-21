@@ -115,7 +115,11 @@ fn find_popup(server: Option<&Server>) -> HWND {
     }
 }
 
+/// 前に出す窓とキーボードの状態は共有なので、1 つずつ走らせる。
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn run(registered: bool) {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let server = (!registered).then(Server::start);
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

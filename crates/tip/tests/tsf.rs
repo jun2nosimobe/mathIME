@@ -129,6 +129,13 @@ fn hold(key: u16, down: bool) {
 
 const SHIFTED: u32 = 1000;
 
+/// どの exe につなぐか (SHIFT) と、キーボードの状態はテストのあいだで共有なので、1 つずつ走らせる。
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 const ENTER: u16 = 0x0d;
 const SPACE: u16 = 0x20;
 const SWITCH: u16 = 0xf3;
@@ -162,6 +169,7 @@ impl Drop for Server {
 #[test]
 #[ignore]
 fn types_into_a_document() {
+    let _one = one_at_a_time();
     SHIFT.store(SHIFTED, Ordering::Relaxed);
     let server = Server::start();
     std::thread::sleep(Duration::from_millis(500));
@@ -255,6 +263,7 @@ fn types_into_a_document() {
 #[test]
 #[ignore]
 fn follows_the_key_settings() {
+    let _one = one_at_a_time();
     SHIFT.store(SHIFTED, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!("mathkeyboard-test-{}", std::process::id()));
     std::fs::create_dir_all(root.join("data")).unwrap();
@@ -292,6 +301,7 @@ fn follows_the_key_settings() {
 #[test]
 #[ignore]
 fn survives_a_new_server() {
+    let _one = one_at_a_time();
     SHIFT.store(SHIFTED, Ordering::Relaxed);
     let server = Server::start();
     std::thread::sleep(Duration::from_millis(500));
@@ -312,6 +322,7 @@ fn survives_a_new_server() {
 #[ignore]
 fn does_not_wait_for_a_silent_server() {
     const SILENT: u32 = 2000;
+    let _one = one_at_a_time();
     SHIFT.store(SILENT, Ordering::Relaxed);
     let mut session = 0;
     unsafe { ProcessIdToSessionId(std::process::id(), &mut session).unwrap() };
