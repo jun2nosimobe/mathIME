@@ -4,6 +4,7 @@ use mk_proto::{pipe_name, read, write, Event, Keys, Reply, Request, VERSION};
 use std::cell::Cell;
 use std::io::{Error, ErrorKind, Read, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use windows::core::{w, Result, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, E_ACCESSDENIED, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0};
@@ -12,7 +13,7 @@ use windows::Win32::Storage::FileSystem::{CreateFileW, ReadFile, WriteFile, FILE
 use windows::Win32::System::Pipes::{GetNamedPipeServerProcessId, GetNamedPipeServerSessionId};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::SystemServices::SECURITY_MANDATORY_MEDIUM_RID;
+use windows::Win32::System::SystemServices::{SECURITY_MANDATORY_HIGH_RID, SECURITY_MANDATORY_MEDIUM_RID};
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
@@ -48,6 +49,9 @@ struct Pipe {
 
 impl Pipe {
     fn open() -> Result<Pipe> {
+        if is_elevated() {
+            return Err(E_ACCESSDENIED.into());
+        }
         unsafe {
             let mut session = 0;
             ProcessIdToSessionId(GetCurrentProcessId(), &mut session)?;
@@ -230,9 +234,8 @@ fn server() -> Result<[u16; 1024]> {
     Ok(path)
 }
 
-/// ふつうの権限で動いているか。管理者のアプリから起動すると、変換の側まで管理者になってしまう。
-/// 権限の低いアプリから起動すると、ほかのアプリからつながらない。
-fn is_ordinary() -> Result<bool> {
+/// このプロセスの整合性レベル (低・中・高 …) の番号。
+fn integrity() -> Result<u32> {
     unsafe {
         let mut token = HANDLE::default();
         OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
@@ -242,8 +245,22 @@ fn is_ordinary() -> Result<bool> {
         GetTokenInformation(token.0, TokenIntegrityLevel, Some(buffer.as_mut_ptr().cast()), size_of_val(&buffer) as u32, &mut len)?;
         let sid = (*buffer.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
         let last = *GetSidSubAuthorityCount(sid) as u32 - 1;
-        Ok(*GetSidSubAuthority(sid, last) == SECURITY_MANDATORY_MEDIUM_RID as u32)
+        Ok(*GetSidSubAuthority(sid, last))
     }
+}
+
+/// ふつうの権限で動いているか。管理者のアプリから起動すると、変換の側まで管理者になってしまう。
+/// 権限の低いアプリから起動すると、ほかのアプリからつながらない。
+fn is_ordinary() -> Result<bool> {
+    Ok(integrity()? == SECURITY_MANDATORY_MEDIUM_RID as u32)
+}
+
+/// 管理者の権限で動くアプリか (読めなければ、そうとみなす)。そこでは変換せず、キーをそのままアプリに渡す。
+/// exe と辞書はふつうの権限で書き換えられる場所にあるので、打った文字を渡すと、管理者の窓を覗いたり
+/// 操作したりする抜け道になる。
+pub fn is_elevated() -> bool {
+    static ELEVATED: OnceLock<bool> = OnceLock::new();
+    *ELEVATED.get_or_init(|| integrity().map_or(true, |rid| rid >= SECURITY_MANDATORY_HIGH_RID as u32))
 }
 
 fn launch() -> Result<()> {

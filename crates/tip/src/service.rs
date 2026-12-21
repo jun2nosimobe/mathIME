@@ -153,7 +153,7 @@ impl Core {
     /// Windows の側の入切を、こちらに合わせる。
     fn tell_open(&self) -> Result<()> {
         let thread = self.thread().ok_or(E_FAIL)?;
-        let on = !self.off.get();
+        let on = !self.is_off();
         if is_set(&thread, &GUID_COMPARTMENT_KEYBOARD_OPENCLOSE) == on {
             return Ok(());
         }
@@ -190,7 +190,7 @@ impl Core {
     fn may_start(self: &Rc<Self>, context: &ITfContext) -> bool {
         // 書けない欄では、1 文字のキーがアプリの操作になっていることがある
         let read_only = unsafe { context.GetStatus() }.is_ok_and(|s| s.dwDynamicFlags & TS_SD_READONLY != 0);
-        if self.off.get() || read_only || is_set(context, &GUID_COMPARTMENT_KEYBOARD_DISABLED) || is_set(context, &GUID_COMPARTMENT_EMPTYCONTEXT) {
+        if self.is_off() || read_only || is_set(context, &GUID_COMPARTMENT_KEYBOARD_DISABLED) || is_set(context, &GUID_COMPARTMENT_EMPTYCONTEXT) {
             return false;
         }
         let seen = Rc::new(Cell::new((true, None)));
@@ -414,12 +414,13 @@ impl Core {
         }
     }
 
+    /// 切か。管理者の権限で動くアプリでは、いつも切。
     pub fn is_off(&self) -> bool {
-        self.off.get()
+        self.off.get() || crate::link::is_elevated()
     }
 
     pub fn mark(&self) -> &'static str {
-        if self.off.get() { "A" } else { "あ" }
+        if self.is_off() { "A" } else { "あ" }
     }
 
     pub fn set_bar(&self, bar: Option<ITfLangBarItemSink>) {

@@ -40,7 +40,14 @@ impl ITfLangBarItem_Impl for Button_Impl {
     }
 
     fn GetTooltipString(&self) -> Result<BSTR> {
-        Ok(if self.0.is_off() { "mathkeyboard: 切 (英数)" } else { "mathkeyboard: 入 (日本語・英語・TeX)" }.into())
+        Ok(if crate::link::is_elevated() {
+            "mathkeyboard: 管理者のアプリでは使えません (英数)"
+        } else if self.0.is_off() {
+            "mathkeyboard: 切 (英数)"
+        } else {
+            "mathkeyboard: 入 (日本語・英語・TeX)"
+        }
+        .into())
     }
 }
 
