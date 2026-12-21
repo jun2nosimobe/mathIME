@@ -1,0 +1,109 @@
+//! 変換の入口と、段階のあいだで受け渡すもの (語・左側の文)。
+//!
+//! 外から呼ぶのは decode (打ち終えた変換)・live (打っている途中)・clauses と candidates (文節と候補、clause.rs)。
+
+use crate::accents::Accents;
+use crate::dict::{Dict, Lang};
+use crate::letters::Letters;
+use crate::romaji::Habits;
+use crate::user::UserDict;
+use crate::weights::Weights;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Japanese,
+    English,
+    /// TeX の数式と命令。
+    Tex,
+    Number,
+    Symbol,
+    Space,
+    /// 打ちかけのローマ字。
+    Pending,
+}
+
+/// 変換の左側にあるもの。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Context {
+    /// 直前の語の品詞 (0 = 文頭)。
+    pub rid: u16,
+    /// 直前が英字で終わっているか。
+    pub english: bool,
+    /// 直前の、漢字やカタカナを含む語の番号 (0 = 無い)。
+    pub last: u32,
+}
+
+/// 変換の結果の 1 語。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    /// 打鍵の列の中の範囲。
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+    pub kind: Kind,
+    pub lid: u16,
+    pub rid: u16,
+    /// 語の番号 (辞書に無ければ 0)。
+    pub id: u32,
+}
+
+/// 手で選んだ範囲。この範囲はこの表記に決めて、残りだけを計算する。
+pub type Fixed = Word;
+
+/// 変換の頼み。打鍵と、その周りで決まっていること。
+#[derive(Clone, Copy)]
+pub struct Request<'a> {
+    pub keys: &'a [u8],
+    /// 左側の文 (前に確定したもの)。
+    pub context: Context,
+    /// 手で選んだ範囲。始まりの順に並べる。
+    pub fixed: &'a [Fixed],
+    /// 打ち終えているか。最後の n を ん と読み、打ちかけのローマ字を残さない。
+    pub fin: bool,
+    /// 見えている語のうち、なるべく変えないもの。はっきり良い道が出たときだけ変える。
+    pub keep: &'a [Word],
+    /// 英字に読む道をできるだけ避ける (Shift+Space で、全体を日本語として読み直すとき)。
+    pub japanese_only: bool,
+}
+
+impl<'a> Request<'a> {
+    /// 打ち終えた打鍵だけの頼み。ほかは、左側の文なし・選んだ範囲なし。
+    pub fn new(keys: &'a [u8]) -> Request<'a> {
+        Request { keys, context: Context::default(), fixed: &[], fin: true, keep: &[], japanese_only: false }
+    }
+}
+
+pub struct Engine {
+    pub dict: Dict,
+    pub user: UserDict,
+    pub weights: Weights,
+    /// 半角のまま入れる記号。ほかの記号は全角にする。
+    pub half_width: String,
+    pub habits: Habits,
+    pub accents: Accents,
+    pub(crate) letters: Letters,
+}
+
+impl Engine {
+    pub fn new(dict: Dict) -> Engine {
+        let english = dict.trie(Lang::English);
+        let letters = Letters::new(english.entries.iter().map(|e| dict.text(e)));
+        Engine { letters, dict, user: UserDict::default(), weights: Weights::default(), half_width: String::new(), habits: Habits::default(), accents: Accents::default() }
+    }
+
+    /// 変換する。fin は打ち終えているか (最後の n を ん と読むか、打ちかけを残すか)。fixed は始まりの順に並べておく。
+    pub fn decode(&self, keys: &[u8], context: Context, fixed: &[Fixed], fin: bool) -> Vec<Word> {
+        self.search(&Request { context, fixed, fin, ..Request::new(keys) })
+    }
+
+    /// 打っている途中の変換。shown は 1 打鍵前の見え方で、最後の文節より前は、はっきり良い道が出たときだけ変える。
+    pub fn live(&self, keys: &[u8], context: Context, fixed: &[Fixed], shown: &[Word], fin: bool) -> Vec<Word> {
+        self.search(&Request { context, fixed, fin, keep: self.settled(shown), ..Request::new(keys) })
+    }
+
+    /// 見えているもののうち、なるべく変えない部分 (最後の文節より前)。Request::keep に渡す。
+    pub fn settled<'a>(&self, shown: &'a [Word]) -> &'a [Word] {
+        let clauses = self.clauses(shown);
+        &shown[..clauses.len().checked_sub(self.weights.loose + 1).map_or(0, |i| clauses[i].words.end)]
+    }
+}

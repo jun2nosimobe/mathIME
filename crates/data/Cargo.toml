@@ -1,0 +1,10 @@
+[package]
+name = "mk-data"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+mk-core = { path = "../core" }
+memmap2 = "0.9"

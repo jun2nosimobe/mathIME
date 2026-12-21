@@ -1,0 +1,155 @@
+//! 語と語のつなぎ。全体の変換 (decode.rs)・文節の候補 (clause.rs)・内訳の表示 (explain.rs) のどれも、ここでコストを決める。
+
+use crate::engine::{Context, Engine, Fixed, Kind, Word};
+use crate::dict::{bonus, has, Lang, Pair};
+use crate::near;
+use crate::weights::Weights;
+use crate::words::{Arc, Surface};
+
+/// 1 語を足すコストの内訳。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cost {
+    /// 語そのもの。
+    pub word: i32,
+    /// 品詞のつながり。
+    pub link: i32,
+    /// 語の並びの規則 (区切りなしの英字・伸ばし棒・ハイフン)。
+    pub rule: i32,
+    /// 語の組 (関数 の 値)。
+    pub pair: i32,
+}
+
+impl Cost {
+    #[inline]
+    pub fn total(&self) -> i32 {
+        self.word + self.link + self.rule + self.pair
+    }
+}
+
+/// `-` の読み方。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Mark {
+    /// 伸ばし棒。
+    Long,
+    /// ハイフン。
+    Dash,
+}
+
+/// 前の語の終わり。`-` の読み方を決めるときだけ見る。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Tail {
+    /// 日本語の語ではない。
+    Other,
+    Japanese,
+    /// 日本語の語で、後ろに伸ばし棒を付けられる。
+    Stretches,
+}
+
+impl Tail {
+    /// 伸ばし棒を付けられるのは、かなで終わる語。ん 1 字は、英字の n のことが多いので除く。
+    pub fn of(kind: Kind, text: &str) -> Tail {
+        match kind {
+            Kind::Japanese if !matches!(text, "ん" | "ン") && text.ends_with(|c| matches!(c, 'ぁ'..='ん' | 'ァ'..='ヶ' | 'ー')) => Tail::Stretches,
+            Kind::Japanese => Tail::Japanese,
+            _ => Tail::Other,
+        }
+    }
+}
+
+/// 次の語から見た、直前の語の番号。
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Last {
+    /// ひらがなだけの語と空白は飛ばして、その前の語を見る (関数 の 値)。
+    Keep,
+    Set(u32),
+}
+
+/// 次に足す語と、つなぎのコストに要るもの。前に来る道ごとに使い回す。
+pub(crate) struct Step<'a> {
+    arc: &'a Arc,
+    pub mark: Option<Mark>,
+    pub last: Last,
+    /// 前の語の品詞ごとの、つながりのコスト。
+    row: &'a [i16],
+    /// この語を安くする、前の語。
+    pub pairs: &'a [Pair],
+}
+
+impl Step<'_> {
+    /// before の後ろにこの語を足すコストと、足した後の右端。
+    #[inline]
+    pub fn join(&self, w: &Weights, before: &Context, tail: Tail) -> (Cost, Context) {
+        let arc = self.arc;
+        let last = if let Last::Set(id) = self.last { id } else { before.last };
+        if arc.kind == Kind::Space {
+            // 空白は素通し: 前の語の品詞をそのまま次へ渡す
+            return (Cost { word: arc.cost, ..Cost::default() }, Context { rid: before.rid, english: false, last });
+        }
+        if self.mark == Some(Mark::Long) && tail == Tail::Stretches {
+            // 前の語の一部なので、前の語の品詞のまま次へ渡す
+            return (Cost { rule: w.long, ..Cost::default() }, Context { rid: before.rid, english: false, last });
+        }
+        let english = arc.kind == Kind::English;
+        let glued = if english && before.english { w.glued } else { 0 };
+        let dash = if self.mark == Some(Mark::Dash) && tail != Tail::Other { w.dash } else { 0 };
+        let pair = if self.pairs.is_empty() { 0 } else { -bonus(self.pairs, before.last) };
+        (Cost { word: arc.cost, link: self.row[before.rid as usize] as i32, rule: glued + dash, pair }, Context { rid: arc.rid, english, last })
+    }
+}
+
+impl Engine {
+    /// 位置 start から arc の語を足す準備。
+    pub(crate) fn step<'a>(&'a self, arc: &'a Arc, start: usize, keys: &[u8], fixed: &[Fixed]) -> Step<'a> {
+        let last = match arc.surface {
+            Surface::System(e) => {
+                let x = &self.dict.trie(Lang::Japanese).entries[e as usize];
+                self.last_of(arc.kind, x.hiragana_only().unwrap_or_else(|| is_hiragana(self.dict.text(x))), arc.id)
+            }
+            _ => self.last_of(arc.kind, is_hiragana(&self.surface(arc, keys, start, fixed)), arc.id),
+        };
+        let pairs = match last {
+            Last::Set(id) if arc.kind == Kind::Japanese && id != 0 && self.weights.pairs => self.dict.pairs(id),
+            _ => &[],
+        };
+        Step { arc, mark: mark(arc, keys, start), last, row: self.dict.connections(arc.lid), pairs }
+    }
+
+    /// 語の並びを置いた後の、左側の文。
+    pub fn context_after(&self, context: Context, words: &[Word]) -> Context {
+        words.iter().fold(context, |c, w| {
+            let last = if let Last::Set(id) = self.last_of(w.kind, is_hiragana(&w.text), w.id) { id } else { c.last };
+            let rid = if w.kind == Kind::Space { c.rid } else { w.rid };
+            Context { rid, english: w.kind == Kind::English, last }
+        })
+    }
+
+    fn last_of(&self, kind: Kind, hiragana: bool, id: u32) -> Last {
+        let marks = self.dict.marks;
+        match kind {
+            Kind::Japanese if hiragana => Last::Keep,
+            Kind::Japanese if id != 0 && has(self.dict.pairs(id), marks.skip) => Last::Keep,
+            Kind::Japanese => Last::Set(id),
+            Kind::Space => Last::Keep,
+            Kind::Tex => Last::Set(marks.tex),
+            Kind::Number => Last::Set(marks.number),
+            Kind::English => Last::Set(marks.english),
+            Kind::Symbol | Kind::Pending => Last::Set(0),
+        }
+    }
+}
+
+/// `-` を、前の語によって読み分けるもの。
+fn mark(arc: &Arc, keys: &[u8], i: usize) -> Option<Mark> {
+    if keys[i] != b'-' || arc.end as usize != i + 1 {
+        return None;
+    }
+    match arc.surface {
+        Surface::Kana(_) if !near::subtracts(keys, i) => Some(Mark::Long),
+        Surface::Symbol => Some(Mark::Dash),
+        _ => None,
+    }
+}
+
+fn is_hiragana(text: &str) -> bool {
+    text.chars().all(|c| matches!(c, 'ぁ'..='ん' | 'ー'))
+}

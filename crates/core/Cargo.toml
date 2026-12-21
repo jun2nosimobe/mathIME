@@ -1,0 +1,10 @@
+[package]
+name = "mk-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "日本語・英語・TeX を混ぜて打つ入力の変換 (OS に依存しない部分)"
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
