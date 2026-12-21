@@ -1,4 +1,4 @@
-//! mathkeyboard の変換の中心。OS・時刻・ファイルの場所には触らない (辞書の中身はバイト列で受け取る)。
+//! mathIME の変換の中心。OS・時刻・ファイルの場所には触らない (辞書の中身はバイト列で受け取る)。
 //!
 //! 打鍵の列の上に、日本語の語・英単語・TeX・記号をすべて並べ、合計コストが最小の道を 1 回の探索で選ぶ
 //! (docs/DESIGN.md の 2 章)。
@@ -27,6 +27,7 @@ pub mod dict;
 pub mod engine;
 pub mod explain;
 pub mod kana;
+mod left;
 pub mod letters;
 pub mod link;
 mod near;

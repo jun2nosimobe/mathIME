@@ -1,4 +1,4 @@
-//! DLL と mathkeyboard.exe のやり取り。名前付きパイプの上を、長さ (4 バイト) + JSON で 1 往復ずつ。
+//! DLL と mathime.exe のやり取り。名前付きパイプの上を、長さ (4 バイト) + JSON で 1 往復ずつ。
 //! 古い DLL と新しい exe でも動くように、知らない項目は無視し、足りない項目は既定の値にする。
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ const MAX: usize = 1 << 20;
 
 /// パイプの名前。同じ PC に別の人がログインしていても混ざらないように、セッションの番号を付ける。
 pub fn pipe_name(session: u32) -> String {
-    format!(r"\\.\pipe\mathkeyboard-{session}")
+    format!(r"\\.\pipe\mathime-{session}")
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -31,6 +31,8 @@ pub enum Event {
     Finish,
     /// 打ちかけと、左側の文を忘れる。
     Reset,
+    /// 打ち始める前の、カーソルの前の文 (数十文字まで)。左側の文のつながりを見積もるのに使う。覚えておかない。
+    Before(String),
     /// 下線付きの文字の画面上の位置。候補の窓を出すのに使う。
     Caret(Rect),
     /// 知らない知らせ (exe より新しい DLL から)。つないだまま、無視する。

@@ -1,4 +1,4 @@
-# mathkeyboard
+# mathIME
 
 数学入力を作るために自分用にAIに作らせたものを公開したもの.
 数学のノートを書くための Windows の日本語入力。日本語・英語・TeX を切り替えずに混ぜて打てる。
@@ -29,8 +29,8 @@ Windows 10 / 11 の 64 ビットのアプリで使える。使い方は [docs/�
 | `crates/data` | 辞書と設定を読む。単語を足す |
 | `crates/icon` | タスクバーとトレイのアイコンを描く |
 | `crates/proto` | DLL と exe のやり取りの形 |
-| `crates/server` | `mathkeyboard.exe`。変換、候補の窓、トレイ |
-| `crates/tip` | `mathkeyboard_tip.dll`。アプリの中で動く TSF の部分 |
+| `crates/server` | `mathime.exe`。変換、候補の窓、トレイ |
+| `crates/tip` | `mathime_tip.dll`。アプリの中で動く TSF の部分 |
 | `crates/cli` | 開発用の道具 `mk` |
 | `tests/cases.tsv` | 評価の文 707。公開版には無い (`tests/README.md`) |
 | `tests/cases_unseen.tsv` | 係数を選ぶのに使っていない文 約 6,000。読みは自動で付けたまま |
@@ -104,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File tools\install.ps1 -Remove    # 取り�
 - 辞書と設定は、このフォルダの `data/` と `settings/` を使う。変わると自動で読み直す。
 - 単語は、タスクトレイの「数」から足せる。
 
-設定の窓は、トレイの「数」→「設定」か `mathkeyboard.exe --settings` (スタートメニューの「mathkeyboard の設定」) で開く。利用者向けの説明は [docs/使い方.md](docs/使い方.md)。
+設定の窓は、トレイの「数」→「設定」か `mathime.exe --settings` (スタートメニューの「mathIME の設定」) で開く。利用者向けの説明は [docs/使い方.md](docs/使い方.md)。
 
 配る形 (zip) は `powershell -ExecutionPolicy Bypass -File tools\package.ps1` で `target\package\` に作る。
 zip を開いた中の `install.ps1` で入る (ビルドは要らない)。

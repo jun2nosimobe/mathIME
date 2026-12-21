@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "mk-cli"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "mk-core",
  "mk-data",
@@ -171,14 +171,14 @@ dependencies = [
 
 [[package]]
 name = "mk-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "bytemuck",
 ]
 
 [[package]]
 name = "mk-data"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "memmap2",
  "mk-core",
@@ -186,14 +186,14 @@ dependencies = [
 
 [[package]]
 name = "mk-icon"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "windows",
 ]
 
 [[package]]
 name = "mk-proto"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "mk-server"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "mk-core",
  "mk-data",
@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "mk-tip"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "mk-icon",
  "mk-proto",

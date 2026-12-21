@@ -31,6 +31,8 @@ pub struct Context {
     pub english: bool,
     /// 直前の、漢字やカタカナを含む語の番号 (0 = 無い)。
     pub last: u32,
+    /// 直前の語が、母音の前の n 1 つを ん と読んだ語 (heimenor の 平面)。次は英単語でなければならない。
+    pub open_n: bool,
 }
 
 /// 変換の結果の 1 語。

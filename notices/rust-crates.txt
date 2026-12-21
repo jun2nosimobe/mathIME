@@ -1,4 +1,4 @@
-mathkeyboard の exe と DLL に入る (またはビルドに使う) Rust の部品。どれも MIT を選べるので、MIT の条件で使う。
+mathIME の exe と DLL に入る (またはビルドに使う) Rust の部品。どれも MIT を選べるので、MIT の条件で使う。
 
 ========================================================================
 bytemuck 1.25.2 (Zlib OR Apache-2.0 OR MIT) https://github.com/Lokathor/bytemuck

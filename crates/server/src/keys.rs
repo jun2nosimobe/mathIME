@@ -164,7 +164,7 @@ mod tests {
         let list = entries(DEFAULT);
         let text = render(&list).unwrap();
         assert_eq!(entries(&text), list);
-        assert!(list.iter().all(|(k, a)| actions().any(|x| x == a) && (names().contains(k) || k.split('+').last().is_some_and(|n| names().iter().any(|x| x == n)))));
+        assert!(list.iter().all(|(k, a)| actions().any(|x| x == a) && (names().contains(k) || k.split('+').next_back().is_some_and(|n| names().iter().any(|x| x == n)))));
         assert!(render(&[("Ctrl+M".into(), "踊る".into())]).is_err());
     }
 

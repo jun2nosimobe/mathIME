@@ -102,9 +102,15 @@ pub fn run(args: &[String]) -> Result<()> {
         let slot = cheapest.entry(e.reading.clone()).or_insert(e.cost);
         *slot = e.cost.min(*slot);
     }
-    for word in words.lines().map(str::trim).filter(|l| !l.starts_with('#') && !l.is_empty()) {
+    for line in words.lines().map(str::trim).filter(|l| !l.starts_with('#') && !l.is_empty()) {
+        // 語 <TAB> コスト と書けば、そのコストにする (短くてカナ語に負ける max・todo など)
+        let (word, own) = match line.split_once('\t') {
+            Some((w, c)) => (w, Some(c.trim().parse::<i16>().map_err(|_| format!("english.tsv: {line}"))?)),
+            None => (line, None),
+        };
         let reading = word.to_ascii_lowercase();
-        let cost = cheapest.get(&reading).map_or(ENGLISH_WORD, |&c| ENGLISH_WORD.min(c - 1));
+        let base = own.unwrap_or(ENGLISH_WORD);
+        let cost = cheapest.get(&reading).map_or(base, |&c| base.min(c - 1));
         english.push(SourceEntry { reading, text: word.into(), cost, lid: NOUN, rid: NOUN });
     }
     println!("日本語 {} 語 / 英語 {} 語 / 品詞 {ids}", japanese.len(), english.len());

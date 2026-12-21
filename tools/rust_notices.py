@@ -12,7 +12,7 @@ run = lambda *a: subprocess.run(a, cwd=ROOT, capture_output=True, text=True, enc
 tree = run("cargo", "tree", "-p", "mk-server", "-p", "mk-tip", "-e", "normal", "--prefix", "none", "--target", "x86_64-pc-windows-msvc")
 want = {tuple(line.split(" (")[0].split(" v")) for line in tree.splitlines() if " v" in line and not line.startswith("mk-")}
 meta = json.loads(run("cargo", "metadata", "--format-version", "1"))
-out = ["mathkeyboard の exe と DLL に入る (またはビルドに使う) Rust の部品。どれも MIT を選べるので、MIT の条件で使う。\n"]
+out = ["mathIME の exe と DLL に入る (またはビルドに使う) Rust の部品。どれも MIT を選べるので、MIT の条件で使う。\n"]
 for p in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
     if (p["name"], p["version"]) not in want:
         continue

@@ -2,7 +2,7 @@
 //! DLL は前に出ている窓でしか読み込まれないので、小さな窓が 2 秒ほど前に出る。キーは自分の窓にだけ渡す。
 //!   cargo test --release -p mk-tip --test richedit -- --ignored --nocapture
 
-use mathkeyboard_tip::{new_parts, CLSID, LANGUAGE, PROFILE};
+use mathime_tip::{new_parts, CLSID, LANGUAGE, PROFILE};
 use std::time::{Duration, Instant};
 use windows::core::{w, Interface, GUID};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
@@ -86,8 +86,8 @@ impl Server {
     fn start() -> Server {
         let mut session = 0;
         unsafe { windows::Win32::System::RemoteDesktop::ProcessIdToSessionId(std::process::id(), &mut session).unwrap() };
-        mathkeyboard_tip::SHIFT.store(1001, std::sync::atomic::Ordering::Relaxed);
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/release/mathkeyboard.exe");
+        mathime_tip::SHIFT.store(1001, std::sync::atomic::Ordering::Relaxed);
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/release/mathime.exe");
         let server = std::process::Command::new(path).arg((session + 1001).to_string()).spawn().unwrap();
         std::thread::sleep(Duration::from_millis(700));
         Server(server)
@@ -105,7 +105,7 @@ impl Drop for Server {
 fn find_popup(server: Option<&Server>) -> HWND {
     let mut last = None;
     loop {
-        let popup = unsafe { FindWindowExW(None, last, w!("mathkeyboard.candidates"), None).expect("候補の窓が無い") };
+        let popup = unsafe { FindWindowExW(None, last, w!("mathime.candidates"), None).expect("候補の窓が無い") };
         let mut owner = 0;
         unsafe { GetWindowThreadProcessId(popup, Some(&mut owner)) };
         if server.is_none_or(|s| s.0.id() == owner) {
@@ -140,7 +140,7 @@ fn run(registered: bool) {
         // ふだんから登録したものを使っていると、それも一緒に動いてしまうので、直接動かすときは Microsoft IME にしておく
         const MICROSOFT: (GUID, GUID) = (GUID::from_u128(0x03b5835f_f03c_411b_9ce2_aa23e1171e36), GUID::from_u128(0xa76c93d9_5523_4e90_aafa_4db112f9ac76));
         let (class, profile) = if registered { (CLSID, PROFILE) } else { MICROSOFT };
-        println!("ふだんの入力方式が mathkeyboard: {}", now.clsid == CLSID);
+        println!("ふだんの入力方式が mathIME: {}", now.clsid == CLSID);
         profiles.ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, LANGUAGE, &class, &profile, HKL::default(), TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE).unwrap();
         let (service, sink) = new_parts();
         if !registered {

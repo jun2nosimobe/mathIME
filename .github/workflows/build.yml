@@ -1,0 +1,32 @@
+# push と pull request のたびに、Windows でビルドし、テストと clippy を通す。
+# 辞書の元データは入っていないので、辞書が要るテスト (--ignored のもの) は回さない。
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # 非公開の作業用のリポジトリでは回さない (無料の枠を使わないため)
+    if: github.repository == 'jun2nosimobe/mathIME'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add clippy
+      - name: ビルド
+        run: cargo build --release --locked
+      - name: テスト
+        run: cargo test --release --locked
+      - name: clippy
+        run: cargo clippy --release --locked --workspace --tests -- -D warnings

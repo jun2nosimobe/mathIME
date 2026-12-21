@@ -1,4 +1,4 @@
-# 英語の辞書に無い、数学の英単語。1 行に 1 語。辞書に形の違う同じ綴り (Math) があれば、こちらを先に出す。変えたら mk build-dict で辞書を作り直す
+# 英語の辞書に無い、数学の英単語。1 行に 1 語 (語 <TAB> コスト で、既定の 5000 より安くできる)。辞書に形の違う同じ綴り (Math) があれば、こちらを先に出す。変えたら mk build-dict で辞書を作り直す
 adele
 adeles
 barr
@@ -41,6 +41,7 @@ epi
 equalizer
 etale
 excisive
+fixme
 fppf
 fpqc
 holonomic
@@ -52,7 +53,11 @@ idele
 ideles
 inseparable
 iwahori
+math
+mathai
+max	3000
 microsupport
+min	3000
 monomorphism
 morava
 nisnevich
@@ -88,9 +93,9 @@ subscheme
 superconnection
 syntomic
 tamagawa
+todo	3000
 ultraproduct
 unirational
 versal
 wlog
 yoneda
-math

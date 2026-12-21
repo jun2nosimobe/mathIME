@@ -1,8 +1,8 @@
 //! 登録せずに、本物の TSF の上で動かす。文書は TSF が持っている既定のものを使う。
-//! 変換の側 (target/release/mathkeyboard.exe) と辞書が要るので、ふだんの cargo test では飛ばす。
+//! 変換の側 (target/release/mathime.exe) と辞書が要るので、ふだんの cargo test では飛ばす。
 //!   cargo build --release; cargo test --release -p mk-tip -- --ignored
 
-use mathkeyboard_tip::{new_parts, SHIFT};
+use mathime_tip::{new_parts, SHIFT};
 use std::cell::Cell;
 use std::path::Path;
 use std::process::{Child, Command};
@@ -152,7 +152,7 @@ impl Server {
 
     /// 辞書と設定を、別の場所のものにする。
     fn start_in(root: &Path) -> Server {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/release/mathkeyboard.exe");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/release/mathime.exe");
         let mut session = 0;
         unsafe { ProcessIdToSessionId(std::process::id(), &mut session).unwrap() };
         Server(Command::new(path).arg((session + SHIFTED).to_string()).env("MK_ROOT", root).spawn().unwrap())
@@ -265,7 +265,7 @@ fn types_into_a_document() {
 fn follows_the_key_settings() {
     let _one = one_at_a_time();
     SHIFT.store(SHIFTED, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("mathkeyboard-test-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("mathime-test-{}", std::process::id()));
     std::fs::create_dir_all(root.join("data")).unwrap();
     std::fs::create_dir_all(root.join("settings")).unwrap();
     std::fs::copy(Path::new(ROOT).join("data/base.dict"), root.join("data/base.dict")).unwrap();
@@ -326,7 +326,7 @@ fn does_not_wait_for_a_silent_server() {
     SHIFT.store(SILENT, Ordering::Relaxed);
     let mut session = 0;
     unsafe { ProcessIdToSessionId(std::process::id(), &mut session).unwrap() };
-    let name = windows::core::HSTRING::from(format!(r"\\.\pipe\mathkeyboard-{}", session + SILENT));
+    let name = windows::core::HSTRING::from(format!(r"\\.\pipe\mathime-{}", session + SILENT));
     let pipes: Vec<_> = (0..8).map(|_| unsafe { CreateNamedPipeW(&name, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_WAIT, 8, 4096, 4096, 0, None) }).collect();
     assert!(pipes.iter().all(|p| !p.is_invalid()));
     let start = Instant::now();

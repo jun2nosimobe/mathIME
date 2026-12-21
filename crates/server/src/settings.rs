@@ -11,7 +11,7 @@ use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-pub const CLASS: PCWSTR = w!("mathkeyboard.settings");
+pub const CLASS: PCWSTR = w!("mathime.settings");
 
 // 部品の番号。IDOK (1) は「保存」、IDCANCEL (2) は「閉じる」。百の位がページ (0 は全部のページに共通)
 const TABS: i32 = 10;
@@ -66,7 +66,7 @@ fn habits_path(root: &std::path::Path) -> std::path::PathBuf {
 /// 窓を作る。other は、そのほか のボタンの番号を受け取る。
 pub unsafe fn open(owner: HWND, root: std::path::PathBuf, other: fn(i32)) -> Option<HWND> {
     let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-    let window = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, w!("mathkeyboard の設定"), style, CW_USEDEFAULT, CW_USEDEFAULT, 10, 10, Some(owner), None, None, None).ok()?;
+    let window = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, w!("mathIME の設定"), style, CW_USEDEFAULT, CW_USEDEFAULT, 10, 10, Some(owner), None, None, None).ok()?;
     let keys = keys::entries(&std::fs::read_to_string(keys::path(&root)).unwrap_or_else(|_| keys::default_text().into()));
     let choices = habits::read(&std::fs::read_to_string(habits_path(&root)).unwrap_or_default());
     PAGE.set(Some(Page { root, keys, font: HFONT::default(), other }));

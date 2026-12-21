@@ -141,7 +141,14 @@ pub struct Session {
     /// 全体を日本語として読む (Shift+Space)。
     japanese_only: bool,
     round: Option<Round>,
+    /// 確定した語と、その後ろの左側の文。カーソルが戻ってきたとき、前の文がこれと合えば使う。
+    written: Vec<(String, Context)>,
 }
+
+/// 覚えておく確定した語の数。
+const WRITTEN: usize = 64;
+/// 前の文と、確定した語がこれだけの文字数合えば、同じ所と見る (前の文の全体と合うときは短くてもよい)。
+const SAME: usize = 6;
 
 impl Session {
     pub fn is_composing(&self) -> bool {
@@ -150,7 +157,39 @@ impl Session {
 
     /// 入力欄が変わった、カーソルが動いたなど。打ちかけは捨て、左側の文も忘れる。
     pub fn reset(&mut self) {
-        *self = Session::default();
+        let written = std::mem::take(&mut self.written);
+        *self = Session { written, ..Session::default() };
+    }
+
+    /// 打ち始める前に、カーソルの前の文を受け取る。打っている途中なら何もしない。
+    /// 前に確定した語と合えば、そのときの左側の文を使い、合わなければ前の文から見積もる。
+    pub fn read_before(&mut self, engine: &Engine, text: &str) {
+        if !self.is_composing() {
+            self.context = self.recall(text).unwrap_or_else(|| engine.context_of(text));
+        }
+    }
+
+    fn recall(&self, text: &str) -> Option<Context> {
+        let w = &self.written;
+        (0..w.len()).rev().find_map(|k| {
+            let (mut rest, mut matched) = (text, 0);
+            for (piece, _) in w[..=k].iter().rev() {
+                let Some(r) = rest.strip_suffix(piece.as_str()) else { break };
+                (rest, matched) = (r, matched + piece.chars().count());
+            }
+            (matched > 0 && (matched >= SAME || rest.is_empty())).then_some(w[k].1)
+        })
+    }
+
+    /// 確定した語を覚える。確定は区切りなので、英語の直後に続けて英語を打っても、1 語の途中とは見ない。
+    fn remember(&mut self, engine: &Engine, words: &[Word]) {
+        for w in words {
+            self.context = Context { english: false, ..engine.context_after(self.context, std::slice::from_ref(w)) };
+            self.written.push((w.text.clone(), self.context));
+        }
+        self.context.english = false;
+        let extra = self.written.len().saturating_sub(WRITTEN);
+        self.written.drain(..extra);
     }
 
     /// キーを 1 つ受け取る。どのキーで何をするかの表。
@@ -178,7 +217,10 @@ impl Session {
             Key::Space if converting => self.step(1),
             Key::Space if self.inside_tex() => self.type_key(engine, b' '),
             Key::Space if self.words.last().is_some_and(|w| w.kind == Kind::Japanese) => self.convert(engine, false),
-            Key::Space => commit = self.commit(engine) + " ",
+            Key::Space => {
+                commit = self.commit(engine) + " ";
+                self.written.push((" ".into(), self.context));
+            }
             Key::ShiftSpace if converting => self.step(-1),
             Key::ShiftSpace => self.read_as_japanese(engine),
             Key::Down => self.pick_latest(engine, 1),
@@ -199,8 +241,7 @@ impl Session {
             Some(c) => c.into_words(),
             None => std::mem::take(&mut self.words),
         };
-        // 確定は区切りなので、英語の直後に続けて英語を打っても、1 語の途中とは見ない
-        self.context = Context { english: false, ..engine.context_after(self.context, &words) };
+        self.remember(engine, &words);
         self.clear();
         words.iter().map(|w| w.text.as_str()).collect()
     }
@@ -248,7 +289,7 @@ impl Session {
     fn commit_raw(&mut self, engine: &Engine) -> String {
         let text = self.raw();
         let word = Word { start: 0, end: self.keys.len(), text: text.clone(), kind: Kind::English, lid: NOUN, rid: NOUN, id: 0 };
-        self.context = Context { english: false, ..engine.context_after(self.context, &[word]) };
+        self.remember(engine, &[word]);
         self.clear();
         text
     }
@@ -556,4 +597,27 @@ fn choose(s: &mut Segment, at: usize) {
     let c = &s.list[at];
     s.words = vec![Word { start: s.start, end: s.end, text: c.text.clone(), kind: c.kind, lid: c.lid, rid: c.rid, id: c.id }];
     (s.at, s.chosen) = (at, true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// カーソルの前の文が、確定した語の並びで終わっていれば、その語の後ろの左側の文を使う。
+    #[test]
+    fn recalls_what_was_written() {
+        let at = |rid| Context { rid, ..Context::default() };
+        let written = [("圏", 1), ("の", 2), ("定義", 3), ("が", 4), ("定義", 5)].map(|(t, r)| (t.to_string(), at(r)));
+        let s = Session { written: written.to_vec(), ..Session::default() };
+        assert_eq!(s.recall("圏の定義が"), Some(at(4)));
+        // 消して戻った所
+        assert_eq!(s.recall("圏の定義"), Some(at(3)));
+        // 同じ語が 2 度出てきても、前の語まで見て選ぶ
+        assert_eq!(s.recall("圏の定義が定義"), Some(at(5)));
+        // 前の文の全体と合えば、短くてもよい
+        assert_eq!(s.recall("圏の"), Some(at(2)));
+        // 語の途中や、ほかで打った文には使わない
+        assert_eq!(s.recall("圏の定"), None);
+        assert_eq!(s.recall("ほかの定義"), None);
+    }
 }

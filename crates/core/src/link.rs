@@ -4,7 +4,10 @@ use crate::engine::{Context, Engine, Fixed, Kind, Word};
 use crate::dict::{bonus, has, Lang, Pair};
 use crate::near;
 use crate::weights::Weights;
-use crate::words::{Arc, Surface};
+use crate::words::{Arc, Note, Surface};
+
+/// 通れないつなぎのコスト。足しても i32 があふれない大きさ。
+const CLOSED: i32 = 1_000_000;
 
 /// 1 語を足すコストの内訳。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -73,6 +76,8 @@ pub(crate) struct Step<'a> {
     row: &'a [i16],
     /// この語を安くする、前の語。
     pub pairs: &'a [Pair],
+    /// この語の始まり (打鍵の位置)。
+    start: usize,
 }
 
 impl Step<'_> {
@@ -81,19 +86,23 @@ impl Step<'_> {
     pub fn join(&self, w: &Weights, before: &Context, tail: Tail) -> (Cost, Context) {
         let arc = self.arc;
         let last = if let Last::Set(id) = self.last { id } else { before.last };
+        if before.open_n && !arc.follows_open_n(self.start) {
+            // ん と読んだ n の後は、英単語しか来ない
+            return (Cost { rule: CLOSED, ..Cost::default() }, Context { rid: arc.rid, english: false, last, open_n: false });
+        }
         if arc.kind == Kind::Space {
             // 空白は素通し: 前の語の品詞をそのまま次へ渡す
-            return (Cost { word: arc.cost, ..Cost::default() }, Context { rid: before.rid, english: false, last });
+            return (Cost { word: arc.cost, ..Cost::default() }, Context { rid: before.rid, english: false, last, open_n: false });
         }
         if self.mark == Some(Mark::Long) && tail == Tail::Stretches {
             // 前の語の一部なので、前の語の品詞のまま次へ渡す
-            return (Cost { rule: w.long, ..Cost::default() }, Context { rid: before.rid, english: false, last });
+            return (Cost { rule: w.long, ..Cost::default() }, Context { rid: before.rid, english: false, last, open_n: false });
         }
         let english = arc.kind == Kind::English;
         let glued = if english && before.english { w.glued } else { 0 };
         let dash = if self.mark == Some(Mark::Dash) && tail != Tail::Other { w.dash } else { 0 };
         let pair = if self.pairs.is_empty() { 0 } else { -bonus(self.pairs, before.last) };
-        (Cost { word: arc.cost, link: self.row[before.rid as usize] as i32, rule: glued + dash, pair }, Context { rid: arc.rid, english, last })
+        (Cost { word: arc.cost, link: self.row[before.rid as usize] as i32, rule: glued + dash, pair }, Context { rid: arc.rid, english, last, open_n: arc.note == Note::OpenN })
     }
 }
 
@@ -111,7 +120,7 @@ impl Engine {
             Last::Set(id) if arc.kind == Kind::Japanese && id != 0 && self.weights.pairs => self.dict.pairs(id),
             _ => &[],
         };
-        Step { arc, mark: mark(arc, keys, start), last, row: self.dict.connections(arc.lid), pairs }
+        Step { arc, mark: mark(arc, keys, start), last, row: self.dict.connections(arc.lid), pairs, start }
     }
 
     /// 語の並びを置いた後の、左側の文。
@@ -119,7 +128,7 @@ impl Engine {
         words.iter().fold(context, |c, w| {
             let last = if let Last::Set(id) = self.last_of(w.kind, is_hiragana(&w.text), w.id) { id } else { c.last };
             let rid = if w.kind == Kind::Space { c.rid } else { w.rid };
-            Context { rid, english: w.kind == Kind::English, last }
+            Context { rid, english: w.kind == Kind::English, last, open_n: false }
         })
     }
 

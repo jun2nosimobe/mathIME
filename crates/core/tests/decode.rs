@@ -37,6 +37,18 @@ fn explanations_agree_with_the_search() {
     assert_eq!(total("kennnoteigi", "圏の京都"), Err("圏の".len()));
 }
 
+/// 母音の前の n 1 つは、すぐ後に辞書の英単語が続くときだけ ん と読む。
+#[test]
+fn single_n_before_english() {
+    let e = engine();
+    // 読めない並びは、explain では極めて高いコストになる
+    let reads = |keys: &str, want: &str| e.explain(keys.as_bytes(), Context::default(), want).is_ok_and(|p| p.iter().map(|p| p.cost.total()).sum::<i32>() < 100_000);
+    assert!(reads("kenorder", "圏order"));
+    assert!(!reads("kenote", "圏ote"));
+    assert!(!reads("kenoteigi", "圏o定義"));
+    assert!(!reads("kenoteigi", "圏お定義"));
+}
+
 #[test]
 fn compound_english_is_one_word() {
     assert_eq!(convert("welldefinednakenn"), "welldefined|な|圏");

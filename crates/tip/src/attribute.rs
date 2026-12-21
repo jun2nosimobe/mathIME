@@ -18,7 +18,7 @@ impl ITfDisplayAttributeInfo_Impl for Attribute_Impl {
     }
 
     fn GetDescription(&self) -> Result<BSTR> {
-        Ok("mathkeyboard".into())
+        Ok("mathIME".into())
     }
 
     fn GetAttributeInfo(&self, to: *mut TF_DISPLAYATTRIBUTE) -> Result<()> {

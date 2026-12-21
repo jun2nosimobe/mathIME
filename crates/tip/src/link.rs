@@ -1,4 +1,4 @@
-//! mathkeyboard.exe とつなぐ。アプリの画面のスレッドで待つので、どの待ちにも短い期限を付ける。
+//! mathime.exe とつなぐ。アプリの画面のスレッドで待つので、どの待ちにも短い期限を付ける。
 
 use mk_proto::{pipe_name, read, write, Event, Keys, Reply, Request, VERSION};
 use std::cell::Cell;
@@ -247,7 +247,7 @@ fn is_other_program(pipe: HANDLE) -> bool {
 fn server() -> Result<[u16; 1024]> {
     let mut path = [0u16; 1024];
     let mut size = size_of_val(&path) as u32;
-    unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w!("Software\\mathkeyboard"), w!("Server"), RRF_RT_REG_SZ, None, Some(path.as_mut_ptr().cast()), Some(&mut size)).ok()? };
+    unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w!("Software\\mathIME"), w!("Server"), RRF_RT_REG_SZ, None, Some(path.as_mut_ptr().cast()), Some(&mut size)).ok()? };
     Ok(path)
 }
 

@@ -20,6 +20,9 @@ use windows::Win32::UI::HiDpi::LogicalToPhysicalPointForPerMonitorDPI;
 use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
 
+/// 打ち始めるときに読む、カーソルの前の文の長さ (UTF-16)。core の left.rs が読むのと同じくらい。
+const BEFORE: usize = 24;
+
 pub fn new_service() -> ITfTextInputProcessorEx {
     new_parts().0
 }
@@ -51,6 +54,8 @@ pub struct Core {
     stale: Cell<bool>,
     /// 最後に確定した文字。カーソルの左と違っていたら、カーソルが動いている。
     last: Cell<Option<u16>>,
+    /// 打ち始める所の、カーソルの前の文。左側の文が分からなくなったときだけ向こうへ送り、すぐ捨てる。
+    before: RefCell<String>,
     layout: RefCell<Option<(ITfSource, u32)>>,
     /// 下線の番号 (細い線、太い線)。
     atoms: Cell<Option<(u32, u32)>>,
@@ -193,25 +198,31 @@ impl Core {
         if self.is_off() || read_only || is_set(context, &GUID_COMPARTMENT_KEYBOARD_DISABLED) || is_set(context, &GUID_COMPARTMENT_EMPTYCONTEXT) {
             return false;
         }
-        let seen = Rc::new(Cell::new((true, None)));
+        let seen = Rc::new(RefCell::new((true, Vec::new())));
         let (to, at) = (seen.clone(), context.clone());
         let looked = edit(context, self.client.get(), false, false, move |ec| unsafe {
             let range = selection(&at, ec)?;
             let secret = is_secret(&at, ec, &range).unwrap_or(false);
-            let before = range.Clone()?;
-            let (mut moved, mut len, mut text) = (0, 0, [0; 1]);
-            before.Collapse(ec, TF_ANCHOR_START)?;
-            let read = before.ShiftStart(ec, -1, &mut moved, std::ptr::null()).and_then(|_| before.GetText(ec, 0, &mut text, &mut len));
-            to.set((secret, (read.is_ok() && len == 1).then_some(text[0])));
+            let mut read = Vec::new();
+            if !secret {
+                let before = range.Clone()?;
+                let (mut moved, mut len, mut text) = (0, 0, [0; BEFORE]);
+                before.Collapse(ec, TF_ANCHOR_START)?;
+                if before.ShiftStart(ec, -(BEFORE as i32), &mut moved, std::ptr::null()).and_then(|_| before.GetText(ec, 0, &mut text, &mut len)).is_ok() {
+                    read = text[..(len as usize).min(BEFORE)].to_vec();
+                }
+            }
+            *to.borrow_mut() = (secret, read);
             Ok(())
         });
-        let (secret, before) = seen.get();
+        let (secret, text) = seen.take();
         if looked.is_err() || secret {
             return false;
         }
-        if before.is_some() && before != self.last.get() {
+        if text.last().is_some_and(|&c| Some(c) != self.last.get()) {
             self.stale.set(true);
         }
+        *self.before.borrow_mut() = String::from_utf16_lossy(&text);
         let _ = self.tell_open();
         self.link.borrow_mut().ready()
     }
@@ -223,8 +234,12 @@ impl Core {
         let reply = {
             let mut link = self.link.borrow_mut();
             let stale = self.stale.take();
+            let before = self.before.take();
             if stale {
                 link.ask(Event::Reset);
+                if !before.is_empty() {
+                    link.ask(Event::Before(before));
+                }
             }
             // 打っている途中で向こうが入れ替わると、向こうは前の打鍵を知らない。続けると、見えている文字が消える
             let lost = composing && (stale || !link.is_connected());

@@ -12,6 +12,6 @@ IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ----
-This license covers the source code of mathkeyboard. The dictionary data
+This license covers the source code of mathIME. The dictionary data
 (data/base.dict) is built from third-party data under their own terms;
 see THIRD-PARTY.md.

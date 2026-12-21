@@ -24,7 +24,7 @@ impl ITfLangBarItem_Impl for Button_Impl {
             dwStyle: TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY,
             ..Default::default()
         };
-        for (to, from) in info.szDescription.iter_mut().zip("mathkeyboard".encode_utf16()) {
+        for (to, from) in info.szDescription.iter_mut().zip("mathIME".encode_utf16()) {
             *to = from;
         }
         unsafe { to.write(info) };
@@ -41,11 +41,11 @@ impl ITfLangBarItem_Impl for Button_Impl {
 
     fn GetTooltipString(&self) -> Result<BSTR> {
         Ok(if crate::link::is_elevated() {
-            "mathkeyboard: 管理者のアプリでは使えません (英数)"
+            "mathIME: 管理者のアプリでは使えません (英数)"
         } else if self.0.is_off() {
-            "mathkeyboard: 切 (英数)"
+            "mathIME: 切 (英数)"
         } else {
-            "mathkeyboard: 入 (日本語・英語・TeX)"
+            "mathIME: 入 (日本語・英語・TeX)"
         }
         .into())
     }

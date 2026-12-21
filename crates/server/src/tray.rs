@@ -87,10 +87,10 @@ unsafe fn run(shared: Arc<Shared>, alone: bool) -> Result<()> {
         hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
         ..Default::default()
     };
-    RegisterClassW(&class(w!("mathkeyboard.tray"), Some(on_tray)));
-    RegisterClassW(&class(w!("mathkeyboard.add"), Some(on_dialog)));
+    RegisterClassW(&class(w!("mathime.tray"), Some(on_tray)));
+    RegisterClassW(&class(w!("mathime.add"), Some(on_dialog)));
     RegisterClassW(&class(crate::settings::CLASS, Some(crate::settings::on_window)));
-    let tray = CreateWindowExW(WINDOW_EX_STYLE(0), w!("mathkeyboard.tray"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)?;
+    let tray = CreateWindowExW(WINDOW_EX_STYLE(0), w!("mathime.tray"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)?;
     let restart = RegisterWindowMessageW(w!("TaskbarCreated"));
     if !alone {
         shared.notify(tray, CHANGED);
@@ -130,8 +130,8 @@ unsafe fn icon(tray: HWND, what: windows::Win32::UI::Shell::NOTIFY_ICON_MESSAGE)
         ..Default::default()
     };
     let tip = state(|s| match s.shared.error() {
-        Some(error) => format!("mathkeyboard: {error}"),
-        None => format!("mathkeyboard (自分の語 {})", s.shared.words()),
+        Some(error) => format!("mathIME: {error}"),
+        None => format!("mathIME (自分の語 {})", s.shared.words()),
     });
     // 最後の 1 文字は、終わりの印のために空けておく
     for (to, from) in data.szTip.iter_mut().take(127).zip(tip.encode_utf16()) {
@@ -242,7 +242,7 @@ unsafe fn open() {
         return;
     }
     let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-    let Ok(dialog) = CreateWindowExW(WS_EX_TOPMOST, w!("mathkeyboard.add"), w!("単語を追加"), style, CW_USEDEFAULT, CW_USEDEFAULT, 10, 10, Some(tray), None, None, None) else { return };
+    let Ok(dialog) = CreateWindowExW(WS_EX_TOPMOST, w!("mathime.add"), w!("単語を追加"), style, CW_USEDEFAULT, CW_USEDEFAULT, 10, 10, Some(tray), None, None, None) else { return };
     state(|s| s.dialog = Some(dialog));
     let edit = WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32);
     let button = WS_TABSTOP;

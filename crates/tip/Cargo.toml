@@ -6,7 +6,7 @@ publish.workspace = true
 license.workspace = true
 
 [lib]
-name = "mathkeyboard_tip"
+name = "mathime_tip"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

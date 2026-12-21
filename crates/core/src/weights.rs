@@ -17,6 +17,8 @@ pub struct Weights {
     pub compound: i32,
     /// n を 1 回だけ打って ん と読み、次も n で始まるコスト (konna)。
     pub single_n: i32,
+    /// 母音の前の n 1 つを ん と読み、すぐ後に英単語を続けるコスト (heimenor → 平面or)。
+    pub open_n: i32,
     /// 辞書に無いかな 1 文字。
     pub unknown_kana: i32,
     /// 打ちかけのローマ字。
@@ -62,6 +64,7 @@ impl Default for Weights {
             glued: 12000,
             compound: 4000,
             single_n: 1500,
+            open_n: 2000,
             unknown_kana: 8000,
             pending: 2000,
             keep: 300,

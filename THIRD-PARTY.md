@@ -1,6 +1,6 @@
 # 使っているデータとライブラリ
 
-mathkeyboard 自身のコードは 0BSD (`LICENSE`)。ほかから来たものと、その条件は次のとおり。ライセンスの原文は `notices/` にある。
+mathIME 自身のコードは 0BSD (`LICENSE`)。ほかから来たものと、その条件は次のとおり。ライセンスの原文は `notices/` にある。
 
 ## 辞書 (`data/base.dict`)
 

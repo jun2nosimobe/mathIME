@@ -11,6 +11,7 @@ fn note(p: &Part) -> String {
         Note::Compound => "英単語をつなげた語",
         Note::Unknown => "辞書に無い英字",
         Note::Variable => "記号の隣の 1 字",
+        Note::OpenN => "辞書、母音の前の n を ん と読んだ",
         Note::Accented => "修飾付きの語",
         Note::Math => "数式",
         Note::Count => "数を表す式",

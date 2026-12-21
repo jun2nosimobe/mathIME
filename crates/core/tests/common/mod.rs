@@ -31,7 +31,7 @@ pub fn source() -> DictSource {
             entry("ん", "ん", 4000, PARTICLE),
             entry("きょうと", "京都", 3000, NOUN),
         ],
-        english: vec![entry("derived", "derived", 4000, NOUN), entry("note", "note", 4000, NOUN), entry("take", "take", 4000, NOUN), entry("well", "well", 3800, NOUN), entry("defined", "defined", 4000, NOUN)],
+        english: vec![entry("derived", "derived", 4000, NOUN), entry("note", "note", 4000, NOUN), entry("take", "take", 4000, NOUN), entry("well", "well", 3800, NOUN), entry("defined", "defined", 4000, NOUN), entry("order", "order", 4000, NOUN)],
         classes,
         matrix: vec![0; IDS * IDS],
         pairs: vec![],

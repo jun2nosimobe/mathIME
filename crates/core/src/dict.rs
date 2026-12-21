@@ -288,7 +288,7 @@ impl Dict {
         let h: &[u32] = bytemuck::try_cast_slice(&bytes[..HEADER * 4]).map_err(|_| "辞書の置き場所が 4 バイト境界から始まっていません")?;
         let h: Vec<usize> = h.iter().map(|&x| x as usize).collect();
         if h[0] != MAGIC as usize {
-            return Err("mathkeyboard の辞書ではないか、古い形です".into());
+            return Err("mathIME の辞書ではないか、古い形です".into());
         }
         if h[1] + HEADER * 4 != bytes.len() {
             return Err("辞書のファイルが途中で切れています".into());

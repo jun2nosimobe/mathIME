@@ -78,7 +78,7 @@ thread_local! {
 
 pub fn complain(text: &str) {
     unsafe {
-        MessageBoxW(None, &HSTRING::from(text), w!("mathkeyboard"), MB_ICONERROR | MB_OK);
+        MessageBoxW(None, &HSTRING::from(text), w!("mathIME"), MB_ICONERROR | MB_OK);
     }
 }
 
@@ -92,7 +92,7 @@ pub fn start() -> Handle {
         let class = WNDCLASSW {
             lpfnWndProc: Some(handle),
             hInstance: instance.into(),
-            lpszClassName: w!("mathkeyboard.candidates"),
+            lpszClassName: w!("mathime.candidates"),
             style: CS_DROPSHADOW,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             ..Default::default()

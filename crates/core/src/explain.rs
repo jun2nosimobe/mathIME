@@ -28,6 +28,15 @@ impl Engine {
     /// keys が want になる道の中で、いちばん安いもの。探索と違って、途中で道を捨てない。
     /// 作れなければ、どこまで作れたか (want のバイト数) を返す。
     pub fn explain(&self, keys: &[u8], context: Context, want: &str) -> Result<Vec<Part>, usize> {
+        self.path(keys, context, want).map(|p| p.0)
+    }
+
+    /// keys を want と読んだときの、後ろの文から見た左側の文。読めなければ None。
+    pub fn context_after_text(&self, keys: &[u8], context: Context, want: &str) -> Option<Context> {
+        self.path(keys, context, want).ok().map(|p| p.1)
+    }
+
+    fn path(&self, keys: &[u8], context: Context, want: &str) -> Result<(Vec<Part>, Context), usize> {
         type State = (Context, Tail, usize);
         let mut nodes = vec![Node { cost: 0, prev: usize::MAX, part: None }];
         let mut at: Vec<HashMap<State, usize>> = vec![HashMap::new(); keys.len() + 1];
@@ -64,14 +73,14 @@ impl Engine {
                 }
             }
         }
-        let goal = at[keys.len()].iter().filter(|(state, _)| state.2 == want.len()).map(|(_, &s)| s).min_by_key(|&s| (nodes[s].cost, s));
-        let mut s = goal.ok_or(reached)?;
+        let goal = at[keys.len()].iter().filter(|(state, _)| state.2 == want.len()).map(|(state, &s)| (s, state.0)).min_by_key(|&(s, _)| (nodes[s].cost, s));
+        let (mut s, after) = goal.ok_or(reached)?;
         let mut out = Vec::new();
         while let Some(part) = nodes[s].part.take() {
             out.push(part);
             s = nodes[s].prev;
         }
         out.reverse();
-        Ok(out)
+        Ok((out, after))
     }
 }

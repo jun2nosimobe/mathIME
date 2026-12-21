@@ -26,7 +26,7 @@ pub fn session() -> u32 {
 pub fn only_one(number: u32) -> bool {
     unsafe {
         // 終わるまで持ち続けるので、閉じない
-        CreateMutexW(None, false, &HSTRING::from(format!("Local\\mathkeyboard-{number}"))).is_ok() && GetLastError() != ERROR_ALREADY_EXISTS
+        CreateMutexW(None, false, &HSTRING::from(format!("Local\\mathime-{number}"))).is_ok() && GetLastError() != ERROR_ALREADY_EXISTS
     }
 }
 
@@ -97,8 +97,9 @@ fn listen(number: u32, first: bool, made: std::sync::mpsc::Sender<()>, client: i
             let client = client.clone();
             std::thread::spawn(move || {
                 let mut client = client();
+                let clock = crate::watchdog::Clock::new();
                 while let Ok(request) = read::<Request>(&mut file) {
-                    if write(&mut file, &client.answer(request)).is_err() {
+                    if write(&mut file, &clock.time(|| client.answer(request))).is_err() {
                         break;
                     }
                 }

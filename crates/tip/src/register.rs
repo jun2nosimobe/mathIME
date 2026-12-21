@@ -26,11 +26,11 @@ pub fn register(module: HINSTANCE) -> Result<()> {
         let mut path = [0; 1024];
         let len = GetModuleFileNameW(Some(module.into()), &mut path) as usize;
         let path = HSTRING::from_wide(&path[..len]);
-        set(&class_key(), PCWSTR::null(), &"mathkeyboard".into())?;
+        set(&class_key(), PCWSTR::null(), &"mathIME".into())?;
         let server = class_key() + "\\InprocServer32";
         set(&server, PCWSTR::null(), &path)?;
         set(&server, w!("ThreadingModel"), &"Apartment".into())?;
-        let name: Vec<u16> = "mathkeyboard (試作)".encode_utf16().collect();
+        let name: Vec<u16> = "mathIME (試作)".encode_utf16().collect();
         // 入力方式の一覧とタスクバーのアイコン。無いと Windows は言語の名前 (日本) を出す。作れなければアイコン無しで登録する
         let icon = icon_path(&path.to_string_lossy());
         let icon: Vec<u16> = match mk_icon::ico("数").map(|bytes| std::fs::write(&icon, bytes)) {
@@ -48,9 +48,9 @@ pub fn register(module: HINSTANCE) -> Result<()> {
     }
 }
 
-/// DLL の隣の mathkeyboard.ico。
+/// DLL の隣の mathime.ico。
 fn icon_path(dll: &str) -> String {
-    std::path::Path::new(dll).with_file_name("mathkeyboard.ico").to_string_lossy().into_owned()
+    std::path::Path::new(dll).with_file_name("mathime.ico").to_string_lossy().into_owned()
 }
 
 /// 一部が残っていても、消せるものはすべて消す。
@@ -66,7 +66,7 @@ pub fn unregister(module: HINSTANCE) -> Result<()> {
         }
         let profiles: ITfInputProcessorProfileMgr = CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
         let _ = profiles.UnregisterProfile(&CLSID, LANGUAGE, &PROFILE, 0);
-        for key in [class_key(), "Software\\mathkeyboard".into()] {
+        for key in [class_key(), "Software\\mathIME".into()] {
             let result = RegDeleteTreeW(HKEY_LOCAL_MACHINE, &HSTRING::from(key));
             if result != ERROR_FILE_NOT_FOUND {
                 result.ok()?;

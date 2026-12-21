@@ -10,6 +10,7 @@ mod popup;
 mod settings;
 mod shared;
 mod tray;
+mod watchdog;
 
 use keys::Keymap;
 use mk_core::{Engine, Key, Session};
@@ -60,7 +61,8 @@ impl Client {
             let (number, engine) = self.shared.engine();
             if number != self.used {
                 self.used = number;
-                self.session.reset();
+                // 覚えている語の番号も、前の辞書のもの
+                self.session = Session::default();
             }
             engine
         });
@@ -69,6 +71,10 @@ impl Client {
             Event::Finish => self.session.press(&engine, Key::Other),
             Event::Reset | Event::Hello => {
                 self.session.reset();
+                mk_core::Output::default()
+            }
+            Event::Before(text) => {
+                self.session.read_before(&engine, &text);
                 mk_core::Output::default()
             }
             Event::Caret(_) | Event::Unknown => unreachable!(),

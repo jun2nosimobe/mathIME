@@ -1,11 +1,11 @@
-﻿# 配る形にまとめる。target\package\mathkeyboard-版\ と、その zip を作る。
+﻿# 配る形にまとめる。target\package\mathIME-版\ と、その zip を作る。
 #   powershell -ExecutionPolicy Bypass -File tools\package.ps1
 # 中身: exe・DLL・基本の辞書・打つときに読む設定 (キー・修飾付きの語。つづりの癖は無しで始める)・install.ps1・説明。
 # 自分の語 (data\words.tsv) と評価の文 (tests\) は入れない。
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $version = (Select-String -Path (Join-Path $root 'Cargo.toml') -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-$out = Join-Path $root "target\package\mathkeyboard-$version"
+$out = Join-Path $root "target\package\mathIME-$version"
 
 & (Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe') build --release --quiet --manifest-path (Join-Path $root 'Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw 'ビルドに失敗しました' }
@@ -16,7 +16,7 @@ if ($LASTEXITCODE -ne 0) { throw '辞書に個人情報が残っています。t
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force (Join-Path $out 'data'), (Join-Path $out 'settings') | Out-Null
 $release = Join-Path $root 'target\release'
-Copy-Item (Join-Path $release 'mathkeyboard.exe'), (Join-Path $release 'mathkeyboard_tip.dll') $out
+Copy-Item (Join-Path $release 'mathime.exe'), (Join-Path $release 'mathime_tip.dll') $out
 Copy-Item (Join-Path $root 'data\base.dict') (Join-Path $out 'data')
 foreach ($name in 'keys.tsv', 'accents.tsv') { Copy-Item (Join-Path $root "settings\$name") (Join-Path $out 'settings') }
 # つづりの癖は人によるので、配る形では癖なしで始める (設定の画面で選ぶ)

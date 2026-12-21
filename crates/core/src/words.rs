@@ -23,6 +23,8 @@ pub enum Note {
     Unknown,
     /// 記号の隣の、1 字だけの母音。
     Variable,
+    /// 母音の前の n 1 つを ん と読んだ語。次は英単語に限る (平面or)。
+    OpenN,
     /// 修飾付きの語を、付けずに打ったもの。
     Accented,
     Math,
@@ -57,6 +59,14 @@ pub(crate) struct Arc {
     pub surface: Surface,
     pub id: u32,
     pub note: Note,
+}
+
+impl Arc {
+    /// 母音の前の n を ん と読んだ語 (Note::OpenN) の後に来られるか。辞書にある 2 字以上の英単語だけ。
+    #[inline]
+    pub fn follows_open_n(&self, start: usize) -> bool {
+        self.kind == Kind::English && matches!(self.note, Note::English | Note::Compound) && self.end as usize >= start + 2
+    }
 }
 
 impl Engine {
@@ -110,6 +120,9 @@ impl Engine {
             if p >= limit {
                 continue;
             }
+            if p > i {
+                self.open_n(keys, p, limit, (system, user), extra, out);
+            }
             romaji::steps(keys, p, fin, self.weights.single_n, &self.habits, |step| {
                 if step.end > limit {
                     return;
@@ -134,6 +147,29 @@ impl Engine {
                     stack.push((system, user, step.end, extra));
                 }
             });
+        }
+    }
+
+    /// 母音の前の n 1 つを ん と読んで、ここで終わる語 (heimenor の 平面)。ふつうは なにぬねの と読むので、
+    /// 次が英単語のときだけ使えるようにする (Context::open_n)。かに を 缶+i と読まないように、英単語は 2 字以上。
+    fn open_n(&self, keys: &[u8], p: usize, limit: usize, at: (Option<u32>, Option<u32>), extra: i32, out: &mut Vec<Arc>) {
+        let vowel = |k: Option<&u8>| k.is_some_and(|c| b"aiueo".contains(c));
+        if keys[p] != b'n' || !vowel(keys.get(p + 1)) || !keys.get(p + 2).is_some_and(u8::is_ascii_lowercase) || p + 3 > limit {
+            return;
+        }
+        let trie = self.dict.trie(Lang::Japanese);
+        let end = p as u32 + 1;
+        let cost = extra + self.weights.open_n;
+        if let Some(s) = at.0.and_then(|s| trie.child(s, kana::N)) {
+            for e in trie.entries_at(s) {
+                let x = &trie.entries[e as usize];
+                out.push(Arc { end, cost: x.cost as i32 + cost, lid: x.lid, rid: x.rid, kind: Kind::Japanese, surface: Surface::System(e), id: x.id(), note: Note::OpenN });
+            }
+        }
+        if let Some(u) = at.1.and_then(|u| self.user.child(u, kana::N)) {
+            for &w in self.user.words_at(u) {
+                out.push(Arc { end, cost: self.user.words[w as usize].cost + cost, lid: NOUN, rid: NOUN, kind: Kind::Japanese, surface: Surface::User(w), id: 0, note: Note::OpenN });
+            }
         }
     }
 
