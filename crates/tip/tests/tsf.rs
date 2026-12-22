@@ -341,3 +341,33 @@ fn does_not_wait_for_a_silent_server() {
     println!("20 キー: {:?}", start.elapsed());
     assert!(start.elapsed() < Duration::from_millis(700));
 }
+
+/// 1 キーの往復 (DLL → exe → 文書に書く) の速さ。設計の目標は、中央値 5 ms・99% が 20 ms 以内。
+#[test]
+#[ignore]
+fn round_trips_are_quick() {
+    let _one = one_at_a_time();
+    SHIFT.store(SHIFTED, Ordering::Relaxed);
+    let _server = Server::start();
+    std::thread::sleep(Duration::from_millis(500));
+    let field = Field::new();
+    let sentences = ["kompakutohausudorufukuukannorenzokukansuuhasaidaichiwotoru.", "$x^2+y^2=1$noteigiikitoshite,derivedkennwokangaeru.", "konotokiha,sheafnocohomologyhakierukotogawakaru."];
+    let mut times = Vec::new();
+    for _ in 0..4 {
+        for sentence in sentences {
+            for c in sentence.chars() {
+                let start = Instant::now();
+                field.type_text(&c.to_string());
+                times.push(start.elapsed());
+            }
+            let start = Instant::now();
+            assert!(field.key(ENTER));
+            times.push(start.elapsed());
+        }
+    }
+    times.sort();
+    let at = |p: usize| times[(times.len() - 1) * p / 100];
+    println!("{} キー  中央値 {:?}  99% {:?}  最長 {:?}", times.len(), at(50), at(99), times[times.len() - 1]);
+    assert!(at(50) < Duration::from_millis(5));
+    assert!(at(99) < Duration::from_millis(20));
+}

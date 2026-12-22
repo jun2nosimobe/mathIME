@@ -216,11 +216,17 @@ impl Session {
             }
             Key::Space if converting => self.step(1),
             Key::Space if self.inside_tex() => self.type_key(engine, b' '),
-            Key::Space if self.words.last().is_some_and(|w| w.kind == Kind::Japanese) => self.convert(engine, false),
-            Key::Space => {
-                commit = self.commit(engine) + " ";
-                self.written.push((" ".into(), self.context));
+            Key::Space if self.words.last().is_some_and(|w| w.kind == Kind::Pending) => {
+                // 打ちかけのローマ字を読み切ってから、日本語で終われば変換、英字で終われば確定
+                self.words = engine.search(&self.request(engine, true));
+                if self.words.last().is_some_and(|w| w.kind == Kind::Japanese) {
+                    self.convert(engine, false);
+                } else {
+                    commit = self.commit_spaced(engine);
+                }
             }
+            Key::Space if self.words.last().is_some_and(|w| w.kind == Kind::Japanese) => self.convert(engine, false),
+            Key::Space => commit = self.commit_spaced(engine),
             Key::ShiftSpace if converting => self.step(-1),
             Key::ShiftSpace => self.read_as_japanese(engine),
             Key::Down => self.pick_latest(engine, 1),
@@ -244,6 +250,15 @@ impl Session {
         self.remember(engine, &words);
         self.clear();
         words.iter().map(|w| w.text.as_str()).collect()
+    }
+
+    /// 確定して空白を足す (英単語の後の Space)。英単語の後なら、次の英単語を安くする。
+    fn commit_spaced(&mut self, engine: &Engine) -> String {
+        let english = self.converting.is_none() && self.words.last().is_some_and(|w| w.kind == Kind::English && w.end >= w.start + 3);
+        let commit = self.commit(engine) + " ";
+        self.context.spaced = english;
+        self.written.push((" ".into(), self.context));
+        commit
     }
 
     pub fn view(&self) -> Output {
@@ -440,6 +455,17 @@ impl Session {
         // 母音の後の n は、次を待たずに ん と見せる。見えているものと、Enter で入るものを同じにするため
         let fin = matches!(self.keys.as_slice(), [.., b'a' | b'i' | b'u' | b'e' | b'o', b'n']);
         self.words = engine.search(&self.request(engine, fin));
+        // 打ちかけのローマ字 (sheaf の f) が、読み切ると辞書の英単語 (4 字以上) の終わりになるなら、そちらを見せる。
+        // シェア + 打ちかけの f と見せたままだと、Space で シェアf と確定してしまう
+        if let Some(pending) = self.words.last().filter(|w| w.kind == Kind::Pending) {
+            let done = engine.search(&self.request(engine, true));
+            let english = done.last().is_some_and(|w| {
+                w.kind == Kind::English && w.start < pending.start && w.end - w.start >= 4 && engine.is_english_word(&w.text)
+            });
+            if english {
+                self.words = done;
+            }
+        }
     }
 
     /// 変換を始める。last なら最後の文節を、そうでなければ最初の文節を選ぶ。

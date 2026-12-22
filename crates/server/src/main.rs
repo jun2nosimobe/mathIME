@@ -7,6 +7,7 @@
 mod keys;
 mod pipe;
 mod popup;
+mod record;
 mod settings;
 mod shared;
 mod tray;
@@ -119,6 +120,7 @@ fn main() {
     if !pipe::only_one(number) {
         return;
     }
+    record::start();
     let shared = match Shared::new(mk_data::root()) {
         Ok(shared) => shared,
         Err(error) => return popup::complain(&error),

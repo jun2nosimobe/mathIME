@@ -24,6 +24,7 @@ mk eval [-v]                                               tests/cases.tsv と t
 mk live [--sweep]                                          1 打鍵ごとの見え方が、どれだけ揺れるかを測る (--sweep で係数を変える)
 mk make-cases 読み付きの文.tsv 出力.tsv                     読みから打鍵を作って、評価の文にする
 mk missing 読みと表記.tsv                                   1 語ずつ変換し、違うものになる語を出す
+mk english 英語の辞書.db                                    英語の辞書の語を日本語の文に挟み、英字のまま残らない語を出す
 mk bench                                                   変換の速さを測る
 mk add 読み 表記 [コスト]                                   自分の語を足す (コストを書かなければ自動で決める)
 mk add-list 読みと表記.tsv                                  一覧の語をまとめて足す。要らないものと、ほかを崩すものは足さない
@@ -92,6 +93,7 @@ fn main() -> Result<()> {
         Some("live") => eval::live(&mut load()?, rest.iter().any(|a| a == "--sweep")),
         Some("make-cases") if rest.len() == 2 => eval::make_cases(&rest[0], &rest[1], &habits()?),
         Some("missing") if rest.len() == 1 => eval::missing(&load()?, &rest[0]),
+        Some("english") if rest.len() == 1 => eval::english(&load()?, &rest[0]),
         Some("bench") => bench(),
         Some("add-list") if rest.len() == 1 => add::list(&mut load()?, &rest[0]),
         Some("add") if (2..=3).contains(&rest.len()) => add::run(&mut load()?, rest),

@@ -93,14 +93,23 @@ impl Engine {
             return None;
         }
         let trie = self.dict.trie(Lang::English);
-        let entry = typed.bytes().try_fold(Trie::ROOT, |x, c| trie.child(x, c)).and_then(|x| trie.entries_at(x).next());
-        if let Some(text) = entry.map(|e| self.dict.text(&trie.entries[e as usize])) {
-            if text != typed && text.eq_ignore_ascii_case(typed) {
+        let node = typed.bytes().try_fold(Trie::ROOT, |x, c| trie.child(x, c));
+        let texts: Vec<&str> = node.map(|x| trie.entries_at(x).map(|e| self.dict.text(&trie.entries[e as usize])).collect()).unwrap_or_default();
+        if let Some(&text) = texts.first() {
+            // 打ったとおりの小文字の語もあり、違いが頭の 1 字だけでなければ、別の語 (lvert と lVert)
+            let other = texts.contains(&typed) && text[1..] != typed[1..];
+            if text != typed && text.eq_ignore_ascii_case(typed) && !other {
                 return Some(text.to_string());
             }
         }
         let forms = self.accents.forms(typed);
         forms.iter().any(|w| w.starts_with(char::is_uppercase)).then(|| typed[..1].to_ascii_uppercase() + &typed[1..])
+    }
+
+    /// 英語の辞書にある語か (大文字小文字は見ない)。
+    pub(crate) fn is_english_word(&self, text: &str) -> bool {
+        let trie = self.dict.trie(Lang::English);
+        text.bytes().try_fold(Trie::ROOT, |x, c| trie.child(x, c.to_ascii_lowercase())).is_some_and(|x| trie.entries_at(x).next().is_some())
     }
 
     /// 位置 i から始まる語をすべて並べる。limit を越える語は出さない。
@@ -273,6 +282,40 @@ impl Engine {
                 push(j, w.english + cost + capital + favour(j), note);
             }
         }
+        // 辞書の英単語として読める、いちばん長い所 (後ろが助詞なら、辞書に無い英字 1 語とは見にくい)
+        let mut known = None;
+        let mut node = Some(Trie::ROOT);
+        for (j, &c) in keys.iter().enumerate().skip(i) {
+            node = node.and_then(|x| trie.child(x, c.to_ascii_lowercase()));
+            let Some(x) = node else { break };
+            if j + 1 - i >= 2 && trie.entries_at(x).next().is_some() {
+                known = Some(j + 1);
+            }
+        }
+        // i より前 (12 字まで) から始まり、i を越えて終わる辞書の英単語の終わり。そこで終わる切れ端は読みにくい (notes の tes)
+        let mut whole = Vec::new();
+        for h in (i.saturating_sub(12)..i).filter(|&h| keys[h..i].iter().all(u8::is_ascii_alphabetic)) {
+            let mut node = Some(Trie::ROOT);
+            for (j, &c) in keys.iter().enumerate().skip(h) {
+                node = node.and_then(|x| trie.child(x, c.to_ascii_lowercase()));
+                let Some(x) = node else { break };
+                if j + 1 > i && trie.entries_at(x).next().is_some() {
+                    whole.push(j + 1);
+                }
+            }
+        }
+        // 前が助詞で、残りが 4 字以上の辞書の英単語になる所 (gasection の section)。後ろが助詞のときと同じく、1 語とは見にくい
+        let mut head = Vec::new();
+        for p in [i + 2, i + 4].into_iter().filter(|&p| keys.get(i..p).is_some_and(particles)) {
+            let mut node = Some(Trie::ROOT);
+            for (j, &c) in keys.iter().enumerate().skip(p) {
+                node = node.and_then(|x| trie.child(x, c.to_ascii_lowercase()));
+                let Some(x) = node else { break };
+                if j + 1 - p >= 4 && trie.entries_at(x).next().is_some() {
+                    head.push(j + 1);
+                }
+            }
+        }
         let mut j = i;
         let (mut letters, mut before) = (0, letters::START);
         while let Some(&c) = keys.get(j) {
@@ -283,7 +326,9 @@ impl Engine {
             j += 1;
             let (cost, next) = self.letters.next(before, c);
             (letters, before) = (letters + cost, next);
-            let cost = w.unknown + letters + self.letters.end(before) + capital * 2 + favour(j);
+            let tail = known.is_some_and(|k| k < j && particles(&keys[k..j])) || head.contains(&j);
+            let cost = w.unknown + letters + self.letters.end(before) + capital * 2 + favour(j) + if tail { w.particle_tail } else { 0 }
+                + if whole.contains(&j) { w.fragment } else { 0 };
             push(j, cost, Note::Unknown);
             if j == i + 1 && c.is_ascii_lowercase() {
                 push(j, cost + w.letter, Note::Count);
@@ -305,4 +350,14 @@ fn number_end(keys: &[u8], i: usize) -> usize {
         j += 1;
     }
     j
+}
+
+/// 助詞 1 つか 2 つの打鍵 (to・toha・deha・nimo …)。
+fn particles(keys: &[u8]) -> bool {
+    const ONE: [&[u8]; 10] = [b"to", b"ha", b"de", b"ga", b"no", b"ni", b"wo", b"mo", b"ka", b"ya"];
+    match keys.len() {
+        2 => ONE.contains(&keys),
+        4 => ONE.contains(&&keys[..2]) && ONE.contains(&&keys[2..]),
+        _ => false,
+    }
 }

@@ -108,6 +108,22 @@ fn space_after_english_commits_with_a_space() {
     assert!(!run(" ").last.handled);
 }
 
+/// 英単語と空白の後は、4 文字以上の英単語に寄せる (etale site)。短い語 (to) は寄せない (nef とは)。
+#[test]
+fn english_after_english_and_space() {
+    assert_eq!(after("konna"), "|こんな");
+    assert_eq!(after("derived konna"), "derived |konna");
+    assert_eq!(after("de konna"), "de |こんな");
+}
+
+/// 打ちかけのローマ字で終わる英単語 (sheaf の f) は、かなと打ちかけのままにしない。
+#[test]
+fn english_ending_in_unfinished_romaji() {
+    assert_eq!(after("shea"), "|シェア");
+    assert_eq!(after("sheaf"), "|sheaf");
+    assert_eq!(after("sheaf "), "sheaf |");
+}
+
 #[test]
 fn space_after_japanese_converts() {
     let app = run("kennnoteigi ");
@@ -216,7 +232,7 @@ fn accented_words_are_offered() {
         }
         (app.session.preview(&engine, 4).list, app.text + "|" + &app.last.preedit.iter().map(|p| p.text.as_str()).collect::<String>())
     };
-    assert_eq!(press("etale", &[]), (["etale", "étale", "えtale", "etaぇ"].map(String::from).to_vec(), "|etale".into()));
+    assert_eq!(press("etale", &[]), (["etale", "étale", "えたぇ", "エタェ"].map(String::from).to_vec(), "|etale".into()));
     assert_eq!(press("etale", &[Key::Down, Key::Enter]).1, "étale|");
     assert_eq!(press("etale", &[Key::Space]).1, "etale |");
     assert_eq!(press("kennnoCech", &[Key::Down, Key::Char(b'n'), Key::Char(b'o')]).1, "|圏のČechの");

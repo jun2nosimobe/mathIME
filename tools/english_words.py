@@ -22,6 +22,12 @@ TIERS = [("10", 530), ("20", 565)]  # SCOWL の段と重み。以前の辞書で
 TEX_UNSEEN = 800  # 要旨に出ない TeX の命令の名前
 # 大文字始まりの形でも、ふつうの英単語 (SCOWL) と同じ綴りなら小文字で入れる (you・song・earth)。ただし数学で人名として使うものは大文字のまま
 NAMES = {"Lie", "Killing", "Hardy", "Young", "Hall", "Green", "Gross", "Holder", "Smith", "Polish", "Monster", "Born", "Brown", "Ward"}
+# KaTeX の色 (blueA・kaBlue) と、文書で打たない内部の命令。TeX の命令の表 (type=1) には残る
+TEX_SKIP = {f"{c}{x}" for c, xs in [("blue", "ABCDE"), ("gold", "ABCDE"), ("gray", "ABCDEFGHI"), ("green", "ABCDE"),
+                                    ("maroon", "ABCDE"), ("mint", "ABC"), ("purple", "ABCDE"), ("red", "ABCDE"), ("teal", "ABCDE")]
+            for x in xs} | {"kaBlue", "kaGreen", "DOTSB", "DOTSI", "DOTSX", "TextOrMath", "trivlist", "endtrivlist", "errmessage",
+                            "ignorespaces", "expandafter", "noexpand", "everymath", "tmspace", "imunit", "opluss", "otimess",
+                            "minuss", "pluss", "timess", "minuso", "dydxn"}
 BLOCK = {"fuck", "fucking", "fucked", "shit", "bitch", "dick", "pussy", "cock", "porn", "sex", "sexy", "nigga",
          "nigger", "whore", "slut", "cunt", "asshole", "bullshit", "damn", "penis", "vagina", "boobs"}
 
@@ -53,6 +59,10 @@ for r in rows:
         if not start:
             forms[w.lower()][w] += 1
 n = sum(total.values())
+# 何本の要旨に出たか。略語や大文字の混じる名前 (CraftSPH・FedOAG) が 1 本にしか出なければ、その論文だけの名前として入れない
+papers = Counter()
+for r in rows:
+    papers.update({w.lower() for w, _ in tokens(r["title"] + " " + r["summary"])})
 
 
 def surface(key):
@@ -74,6 +84,8 @@ for key, c in total.items():
     if key in BLOCK or (len(key) < 2 and key not in ("a", "i")) or c < (SHORT if len(key) == 2 else MIN_COUNT):
         continue
     w = surface(key)
+    if papers[key] < 2 and key not in common and (re.search("[a-z][A-Z]", w) or (len(w) > 1 and w.rstrip("s").isupper())):
+        continue
     words[w] = min(words.get(w, 10**6), round(-100 * math.log10(c / n)))
 for level, weight in TIERS:
     for name in ("english-words", "american-words"):
@@ -89,7 +101,7 @@ raw = Counter(c for r in rows for c in TEX_CMD.findall(r["title"] + " " + r["sum
 have = {w.lower() for w in words}
 for command, _ in tex:
     name = command[1:]
-    if name.isalpha() and name.lower() not in have:
+    if name.isalpha() and name.lower() not in have and name not in TEX_SKIP:
         k = raw.get(command, 0)
         words[name] = round(-100 * math.log10(k / n)) if k else TEX_UNSEEN
 

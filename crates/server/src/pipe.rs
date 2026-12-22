@@ -1,7 +1,7 @@
 //! 名前付きパイプの待ち受け。アプリ 1 つにつき 1 本で、それぞれ別のスレッドで受ける。
 
 use crate::Client;
-use mk_proto::{pipe_name, read, write, Request};
+use mk_proto::{pipe_name, read, write, Event, Request};
 use std::fs::File;
 use std::os::windows::io::{FromRawHandle, RawHandle};
 use windows::core::{Result, HSTRING, PWSTR};
@@ -99,11 +99,25 @@ fn listen(number: u32, first: bool, made: std::sync::mpsc::Sender<()>, client: i
                 let mut client = client();
                 let clock = crate::watchdog::Clock::new();
                 while let Ok(request) = read::<Request>(&mut file) {
-                    if write(&mut file, &clock.time(|| client.answer(request))).is_err() {
+                    let kind = kind(&request.event);
+                    if write(&mut file, &clock.time(kind, || client.answer(request))).is_err() {
                         break;
                     }
                 }
             });
         }
+    }
+}
+
+/// 記録に書く、知らせの種類。キーの名前や文は書かない。
+fn kind(event: &Event) -> &'static str {
+    match event {
+        Event::Hello => "挨拶",
+        Event::Key(_) => "キー",
+        Event::Finish => "確定",
+        Event::Reset => "忘れる",
+        Event::Before(_) => "前の文",
+        Event::Caret(_) => "位置",
+        Event::Unknown => "知らない知らせ",
     }
 }

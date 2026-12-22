@@ -184,3 +184,28 @@ pub fn missing(engine: &Engine, input: &str) -> Result<()> {
     }
     Ok(())
 }
+
+/// 英語の辞書の語を、1 語ずつ日本語の文に挟んで変換し、英字のまま残らない語を出す (よく使う語から)。
+/// 出たものは、settings/english.tsv にコスト付きで書くか、負けた日本語の語を settings/demote.tsv で下げる。
+pub fn english(engine: &Engine, db: &str) -> Result<()> {
+    let db = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut q = db.prepare("SELECT word, weight FROM english_math_dictionary WHERE type = 0 ORDER BY weight, word")?;
+    let words: Vec<(String, i64)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
+    let words: Vec<(String, i64)> = words.into_iter().filter(|(w, _)| w.len() >= 2 && w.bytes().all(|b| b.is_ascii_alphabetic())).collect();
+    let got = parallel(&words, |(word, _)| {
+        let places = [word.clone(), format!("{word}nokenn"), format!("kennno{word}"), format!("{word}toha")];
+        places.iter().find_map(|keys| {
+            let words = convert(engine, keys);
+            (!words.iter().any(|w| &w.text == word)).then(|| format!("{keys}\t{}", words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join("|")))
+        })
+    });
+    let mut n = 0;
+    for ((word, weight), got) in words.iter().zip(got) {
+        if let Some(got) = got {
+            n += 1;
+            println!("{word}\t{weight}\t{got}");
+        }
+    }
+    eprintln!("{} 語のうち {n} 語", words.len());
+    Ok(())
+}

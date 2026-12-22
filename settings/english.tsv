@@ -1,8 +1,12 @@
 # 英語の辞書に無い、数学の英単語。1 行に 1 語 (語 <TAB> コスト で、既定の 5000 より安くできる)。辞書に形の違う同じ綴り (Math) があれば、こちらを先に出す。変えたら mk build-dict で辞書を作り直す
 adele
 adeles
+AGM
+arise	3000
+automata	3500
 barr
 beck
+begun	3500
 bifunctor
 bigraded
 cobar
@@ -34,6 +38,8 @@ cosimplicial
 cospan
 cotensor
 counital
+delimit	3500
+denote	3500
 desuspension
 diagonalizable
 diffeo
@@ -53,18 +59,28 @@ idele
 ideles
 inseparable
 iwahori
+KMS
+LDPC
+LOBPCG
 math
 mathai
 max	3000
 microsupport
 min	3000
+minima	3500
 monomorphism
 morava
+nature	3000
 nisnevich
+NTK
 nullhomotopic
+OLS
 oplax
+OSCAR
 parahoric
+Pareto	3500
 perfectoid
+PID
 powering
 prestable
 prestack
@@ -74,28 +90,38 @@ pseudofunctor
 pushback
 pushout
 pyknotic
+QCD
 quasicategory
 quasicoherent
 quasicompact
 quasifibration
 quasiisomorphism
 quasiseparated
+retain	3500
 retract
 semiample
 semilocal
 semiorthogonal
 sesquilinear
+SHAP
 sheafification
+site	4000
 snaith
 stonean
 subring
 subscheme
 superconnection
 syntomic
+SYT
+taken	2000
 tamagawa
+theme	3500
 todo	3000
+token	2000
+topoi	3500
 ultraproduct
 unirational
 versal
+WDVV
 wlog
 yoneda

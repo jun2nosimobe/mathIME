@@ -33,11 +33,16 @@ impl Clock {
         clock
     }
 
-    /// body の間だけ、時間を測る。
-    pub fn time<T>(&self, body: impl FnOnce() -> T) -> T {
-        self.0.store(now(), Ordering::Relaxed);
+    /// body の間だけ、時間を測る。遅ければ、知らせの種類 (kind) と時間を記録に書く。
+    pub fn time<T>(&self, kind: &str, body: impl FnOnce() -> T) -> T {
+        let start = now();
+        self.0.store(start, Ordering::Relaxed);
         let out = body();
         self.0.store(0, Ordering::Relaxed);
+        let took = now() - start;
+        if took > crate::record::SLOW.as_millis() as u64 {
+            crate::record::note(&format!("遅い返事 {took} ms ({kind})"));
+        }
         out
     }
 }
@@ -52,7 +57,9 @@ fn longest() -> u64 {
 fn watch() {
     loop {
         std::thread::sleep(Duration::from_secs(1));
-        if longest() > LIMIT.as_millis() as u64 {
+        let longest = longest();
+        if longest > LIMIT.as_millis() as u64 {
+            crate::record::note(&format!("返事に {longest} ms かかっているので終わる"));
             std::process::exit(3);
         }
     }
@@ -66,7 +73,7 @@ mod tests {
     fn measures_only_while_answering() {
         let clock = Clock::new();
         assert_eq!(longest(), 0);
-        let during = clock.time(|| {
+        let during = clock.time("試し", || {
             std::thread::sleep(Duration::from_millis(30));
             longest()
         });

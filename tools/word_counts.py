@@ -18,6 +18,9 @@ SPLIT = {"付き"}  # かなと漢字で割れる語。どちらで書いても�
 # 最近のノートでは逆の表記 (交叉・気づく・下ろす・取り換える) が多くても、今の好みを変えない。ノートの分は数えない
 KEPT = re.compile("交差|気付|気が付|降ろ|取り替")
 MIN_BONUS, MAX_BONUS = 100, 3000
+# 数式・数字・英字の後の組で、偶然に続く見込みの回数に足す回数 (セメスター・壺 が 2 回続いただけで大きく安くならないように)
+PRIOR = 2
+MARKS = ("$", "0", "A")
 HIRAGANA = re.compile(r"^[ぁ-んー]+$")
 JAPANESE = re.compile(r"^[ぁ-んァ-ヶー一-龥々]+$")
 KANJI = re.compile(r"[一-龥々]")
@@ -75,7 +78,7 @@ for own, words in sentences + notes:
             last = None
             continue
         text, reading, pos, _ = w
-        if not reading and text in ("$", "0", "A"):
+        if not reading and text in MARKS:
             last = text
         elif HIRAGANA.match(text) or text in skip:
             continue
@@ -94,8 +97,12 @@ everything, kept = sum(total.values()), 0
 with open(os.path.join(out, "pairs.tsv"), "w", encoding="utf-8", newline="\n") as f:
     f.writelines(f"=\t{t}\t0\n" for t in sorted(skip))
     for (a, b), n in sorted(pairs.items()):
-        # 偶然に続く見込みより、どれだけ多いか
-        bonus = 500 * math.log((n - 0.5) / before[a] / (total[b] / everything))
+        # 偶然に続く見込みより、どれだけ多いか。数式・数字・英字の後は、見込みに PRIOR 回を足して控えめにする
+        # (数回しか出ない語が 2 回続いただけで、上限近くまで安くなっていた。ふつうの語の組は、控えめにすると評価が下がる)
+        if a in MARKS:
+            bonus = 500 * math.log(n / (before[a] * total[b] / everything + PRIOR))
+        else:
+            bonus = 500 * math.log((n - 0.5) / before[a] / (total[b] / everything))
         if n >= MIN_PAIR and bonus >= MIN_BONUS:
             f.write(f"{a}\t{b}\t{int(min(MAX_BONUS, bonus))}\n")
             kept += 1

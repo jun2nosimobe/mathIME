@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/core", "crates/data", "crates/proto", "crates/cli", "crates/icon", "crates/server", "crates/tip"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 publish = false
 license = "0BSD"

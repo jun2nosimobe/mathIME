@@ -89,7 +89,12 @@ impl Shared {
             }
             Err(error) => Some(format!("前のキーの割り当てを使っています ({error})")),
         };
-        *self.error.lock().unwrap() = engine.or(keymap);
+        let error = engine.or(keymap);
+        if error.is_some() {
+            // 中身 (自分の語の行を含むことがある) は書かない。設定の窓に出ている
+            crate::record::note("辞書か設定を読み直せなかった");
+        }
+        *self.error.lock().unwrap() = error;
         *loaded = now;
         if let Some((window, message)) = *self.listener.lock().unwrap() {
             unsafe {

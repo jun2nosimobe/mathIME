@@ -45,7 +45,7 @@ impl Hasher for IdHasher {
 type StateMap = HashMap<u64, u32, BuildHasherDefault<IdHasher>>;
 
 fn state_key(c: &Context) -> u64 {
-    (c.last as u64) << 32 | (c.rid as u64 * 4 + c.english as u64 * 2 + c.open_n as u64)
+    (c.last as u64) << 32 | (c.rid as u64 * 16 + c.english as u64 * 8 + c.open_n as u64 * 4 + c.word as u64 * 2 + c.spaced as u64)
 }
 
 /// かなの語の前につなぐ道。直前の語ごとに 1 つ (右端, コスト, 道)。
@@ -70,7 +70,7 @@ impl Lattice {
         let mut at: Vec<StateMap> = (0..=n).map(|_| StateMap::default()).collect();
         at[0].insert(state_key(&context), 0);
         let nodes = vec![Node { cost: 0, prev: u32::MAX, start: 0, after: context, arc: None }];
-        Lattice { nodes, at, states: Vec::new(), memo: vec![(0, 0, 0); ids * 4], through: Vec::new(), stamp: 0 }
+        Lattice { nodes, at, states: Vec::new(), memo: vec![(0, 0, 0); ids * 8], through: Vec::new(), stamp: 0 }
     }
 
     /// 位置 i まで来た道のうち、先へ伸ばすものを選ぶ。安い順に beam 個まで、いちばん安い道から slack 以内。道が無ければ false。
@@ -218,8 +218,9 @@ impl Engine {
     fn extend_best(&self, lattice: &mut Lattice, arc: &Arc, step: &Step, i: usize) {
         let w = &self.weights;
         let costs = || lattice.states.iter().map(|&s| (lattice.join(step, w, s, Tail::Other).0 - arc.cost, s));
-        // 品詞のほかに、英語か・ん の後に来られるかでも、つなぎのコストが変わる
-        let slot = arc.lid as usize * 4 + (arc.kind == Kind::English) as usize * 2 + arc.follows_open_n(i) as usize;
+        // 品詞のほかに、英語か・ん の後に来られるか・4 文字以上か (英単語と空白の後) でも、つなぎのコストが変わる
+        let long = arc.end as usize >= i + 4;
+        let slot = arc.lid as usize * 8 + (arc.kind == Kind::English) as usize * 4 + arc.follows_open_n(i) as usize * 2 + long as usize;
         let (cost, s) = if step.pairs.is_empty() {
             let m = lattice.memo[slot];
             if m.0 == lattice.stamp {

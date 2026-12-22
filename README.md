@@ -33,7 +33,7 @@ Windows 10 / 11 の 64 ビットのアプリで使える。使い方は [docs/�
 | `crates/tip` | `mathime_tip.dll`。アプリの中で動く TSF の部分 |
 | `crates/cli` | 開発用の道具 `mk` |
 | `tests/cases.tsv` | 評価の文 707。公開版には無い (`tests/README.md`) |
-| `tests/cases_unseen.tsv` | 係数を選ぶのに使っていない文 約 6,000。読みは自動で付けたまま |
+| `tests/cases_unseen.tsv` | 係数を選ぶのに使っていない文 約 5,900。読みは自動で付けたまま |
 | `tests/cases_short.tsv` | 同じ文を普段の打ち方 (si、ti、tu、hu、sha、tya、ji) の打鍵にしたもの。`tools/short_spelling.py` で作る |
 | `settings/notation.tsv` | 表記の好み (全て・取る・よい)。自分のノートから作った。変えたら辞書を作り直す |
 | `settings/demote.tsv` | 出したくない語。変えたら辞書を作り直す |

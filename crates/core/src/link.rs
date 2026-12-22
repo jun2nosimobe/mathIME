@@ -88,21 +88,26 @@ impl Step<'_> {
         let last = if let Last::Set(id) = self.last { id } else { before.last };
         if before.open_n && !arc.follows_open_n(self.start) {
             // ん と読んだ n の後は、英単語しか来ない
-            return (Cost { rule: CLOSED, ..Cost::default() }, Context { rid: arc.rid, english: false, last, open_n: false });
+            return (Cost { rule: CLOSED, ..Cost::default() }, Context { rid: arc.rid, english: false, last, open_n: false, word: false, spaced: false });
         }
         if arc.kind == Kind::Space {
-            // 空白は素通し: 前の語の品詞をそのまま次へ渡す
-            return (Cost { word: arc.cost, ..Cost::default() }, Context { rid: before.rid, english: false, last, open_n: false });
+            // 空白は素通し: 前の語の品詞をそのまま次へ渡す。英単語の後の空白は、次も英単語になりやすい
+            let spaced = before.word || before.spaced;
+            return (Cost { word: arc.cost, ..Cost::default() }, Context { rid: before.rid, english: false, last, open_n: false, word: false, spaced });
         }
         if self.mark == Some(Mark::Long) && tail == Tail::Stretches {
             // 前の語の一部なので、前の語の品詞のまま次へ渡す
-            return (Cost { rule: w.long, ..Cost::default() }, Context { rid: before.rid, english: false, last, open_n: false });
+            return (Cost { rule: w.long, ..Cost::default() }, Context { rid: before.rid, english: false, last, open_n: false, word: false, spaced: false });
         }
         let english = arc.kind == Kind::English;
         let glued = if english && before.english { w.glued } else { 0 };
         let dash = if self.mark == Some(Mark::Dash) && tail != Tail::Other { w.dash } else { 0 };
+        // 短い語 (nef とは の to) は、日本語の打鍵と重なりやすいので安くしない
+        let spaced = if english && before.spaced && arc.end as usize >= self.start + 4 { w.spaced_english } else { 0 };
         let pair = if self.pairs.is_empty() { 0 } else { -bonus(self.pairs, before.last) };
-        (Cost { word: arc.cost, link: self.row[before.rid as usize] as i32, rule: glued + dash, pair }, Context { rid: arc.rid, english, last, open_n: arc.note == Note::OpenN })
+        let word = english && arc.end as usize >= self.start + 3;
+        let after = Context { rid: arc.rid, english, last, open_n: arc.note == Note::OpenN, word, spaced: false };
+        (Cost { word: arc.cost, link: self.row[before.rid as usize] as i32, rule: glued + dash - spaced, pair }, after)
     }
 }
 
@@ -128,7 +133,9 @@ impl Engine {
         words.iter().fold(context, |c, w| {
             let last = if let Last::Set(id) = self.last_of(w.kind, is_hiragana(&w.text), w.id) { id } else { c.last };
             let rid = if w.kind == Kind::Space { c.rid } else { w.rid };
-            Context { rid, english: w.kind == Kind::English, last, open_n: false }
+            let spaced = w.kind == Kind::Space && (c.word || c.spaced);
+            let word = w.kind == Kind::English && w.end >= w.start + 3;
+            Context { rid, english: w.kind == Kind::English, last, open_n: false, word, spaced }
         })
     }
 

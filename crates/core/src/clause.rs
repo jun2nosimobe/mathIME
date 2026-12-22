@@ -6,7 +6,7 @@ use crate::link::Tail;
 use crate::pos::{class, NOUN, SYMBOL};
 use crate::romaji;
 use crate::symbols::symbol;
-use crate::words::Arc;
+use crate::words::{Arc, Note};
 use std::collections::HashSet;
 
 /// 文節。中身は語の番号の範囲。
@@ -46,6 +46,24 @@ struct Path {
     first: Option<u16>,
     after: Context,
     kind: Kind,
+    /// 日本語の語を含むか (JAPANESE) と、ローマ字の切れ端を英字のまま残したか (CUT)。両方あれば、1 番目でない限り候補にしない (wお・s融合)
+    mix: u8,
+}
+
+const JAPANESE: u8 = 1;
+const CUT: u8 = 2;
+
+/// 英字のまま残すと、ローマ字の音節を途中で切るもの (n|お・s|hi・it|chi・L|oRA)。辞書に無い英字と 3 字までの英単語は、ローマ字として読めるだけでも (no・shi)。
+fn romaji_cut(keys: &[u8], i: usize, arc: &Arc) -> bool {
+    let end = arc.end as usize;
+    let piece = &keys[i..end];
+    let loose = matches!(arc.note, Note::Unknown | Note::Count) || (matches!(arc.note, Note::English | Note::Compound) && piece.len() <= 3);
+    // 大文字の後の小文字の母音も、ローマ字の音節を切っている (L|oRA)。子音なら切らない (S|ha → Sは)
+    let capital = piece.last().is_some_and(u8::is_ascii_uppercase) && keys.get(end).is_some_and(|c| b"aiueo".contains(c));
+    arc.kind == Kind::English
+        && (capital
+            || (piece.iter().all(u8::is_ascii_lowercase)
+                && ((loose && reading(piece).is_some()) || romaji::longest(keys, end - 1).is_some_and(|step| step.end > end))))
 }
 
 #[derive(Default)]
@@ -131,7 +149,10 @@ impl Engine {
                 out.push(Candidate { text, lid, rid, kind, id });
             }
         };
-        for (text, p) in self.best_paths(keys, start, end, left, right) {
+        for (n, (text, p)) in self.best_paths(keys, start, end, left, right).into_iter().enumerate() {
+            if n > 0 && p.mix == JAPANESE | CUT {
+                continue;
+            }
             let kind = if p.after.english { Kind::English } else { p.kind };
             push(text, p.first.unwrap_or(NOUN), p.after.rid, kind, p.after.last);
         }
@@ -161,7 +182,7 @@ impl Engine {
     /// 1 つの位置に右端の違う道をいくつも残す。右の語とのつなぎも、コストに入れる。
     fn best_paths(&self, keys: &[u8], start: usize, end: usize, left: Context, right: Option<&Word>) -> Vec<(String, Path)> {
         let mut paths = Paths::default();
-        paths.all.push(Path { cost: 0, hash: 0xcbf2_9ce4_8422_2325, prev: 0, piece: (0, 0), first: None, after: left, kind: Kind::Japanese });
+        paths.all.push(Path { cost: 0, hash: 0xcbf2_9ce4_8422_2325, prev: 0, piece: (0, 0), first: None, after: left, kind: Kind::Japanese, mix: 0 });
         let mut at: Vec<Vec<u32>> = vec![Vec::new(); end - start + 1];
         at[0].push(0);
         let mut arcs: Vec<Arc> = Vec::new();
@@ -178,6 +199,7 @@ impl Engine {
                 let from = paths.pieces.len() as u32;
                 paths.pieces += &text;
                 let piece = (from, paths.pieces.len() as u32);
+                let mix = if arc.kind == Kind::Japanese { JAPANESE } else if romaji_cut(keys, i, arc) { CUT } else { 0 };
                 for &prev in &here {
                     let p = paths.all[prev as usize];
                     // この範囲の中で英字が続くものは、つないだ 1 語と同じ表記になる
@@ -187,7 +209,7 @@ impl Engine {
                     let tail = if step.mark.is_some() && p.first.is_some() { Tail::of(p.kind, paths.piece(&p)) } else { Tail::Other };
                     let (cost, after) = step.join(&self.weights, &p.after, tail);
                     at[arc.end as usize - start].push(paths.all.len() as u32);
-                    paths.all.push(Path { cost: p.cost + cost.total(), hash: extend(p.hash, &text), prev, piece, first: p.first.or(Some(arc.lid)), after, kind: arc.kind });
+                    paths.all.push(Path { cost: p.cost + cost.total(), hash: extend(p.hash, &text), prev, piece, first: p.first.or(Some(arc.lid)), after, kind: arc.kind, mix: p.mix | mix });
                 }
             }
         }

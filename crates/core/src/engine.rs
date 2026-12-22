@@ -33,6 +33,10 @@ pub struct Context {
     pub last: u32,
     /// 直前の語が、母音の前の n 1 つを ん と読んだ語 (heimenor の 平面)。次は英単語でなければならない。
     pub open_n: bool,
+    /// 直前が、3 文字以上の英単語 (空白が続けば spaced にする)。no や a を英単語と読んで、次の語を安くしないため。
+    pub word: bool,
+    /// 直前が、3 文字以上の英単語と空白 (etale site の site の前)。次の 4 文字以上の英単語を安くする。
+    pub spaced: bool,
 }
 
 /// 変換の結果の 1 語。

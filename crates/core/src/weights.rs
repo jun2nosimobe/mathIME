@@ -7,6 +7,12 @@ pub struct Weights {
     pub english: i32,
     /// 辞書に無い英字の列の、基本のコスト。これに、英語らしい文字の並び (letters) のコストを足す。
     pub unknown: i32,
+    /// 辞書の英単語の前か後ろに助詞 (と・は・が…) の打鍵が付いたのを、まとめて辞書に無い英字と読むのに足すコスト (LoRAtoha の LoRAto、gasection)。
+    pub particle_tail: i32,
+    /// 辞書に無い英字の列が、打った英字の並びの頭から始まる辞書の英単語の、後ろ半分になっているコスト (notes を の|tes と読む)。
+    pub fragment: i32,
+    /// 英単語と空白の後の、4 文字以上の英単語を安くする分 (etale site の site を して と読まない)。
+    pub spaced_english: i32,
     /// 大文字で始まる英字を安くする分。
     pub capital: i32,
     /// 空白や括弧で区切られた英字を安くする分。
@@ -58,6 +64,9 @@ impl Default for Weights {
     fn default() -> Self {
         Weights {
             english: 2500,
+            particle_tail: 1500,
+            fragment: 1500,
+            spaced_english: 4000,
             unknown: 3000,
             capital: -1500,
             delimited: -4000,
