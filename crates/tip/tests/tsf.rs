@@ -155,7 +155,7 @@ impl Server {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/release/mathime.exe");
         let mut session = 0;
         unsafe { ProcessIdToSessionId(std::process::id(), &mut session).unwrap() };
-        Server(Command::new(path).arg((session + SHIFTED).to_string()).env("MK_ROOT", root).spawn().unwrap())
+        Server(Command::new(path).arg((session + SHIFTED).to_string()).env("MK_ROOT", root).env("MK_MODE", "math").spawn().unwrap())
     }
 }
 
@@ -268,7 +268,9 @@ fn follows_the_key_settings() {
     let root = std::env::temp_dir().join(format!("mathime-test-{}", std::process::id()));
     std::fs::create_dir_all(root.join("data")).unwrap();
     std::fs::create_dir_all(root.join("settings")).unwrap();
-    std::fs::copy(Path::new(ROOT).join("data/base.dict"), root.join("data/base.dict")).unwrap();
+    for name in ["data/base.dict", "data/daily.dict"] {
+        std::fs::copy(Path::new(ROOT).join(name), root.join(name)).unwrap();
+    }
     let write = |text: &str| std::fs::write(root.join("settings/keys.tsv"), text).unwrap();
     write("Ctrl+M\t確定\nEnter\t一字消す\nCtrl+Space\t入切\n");
     let server = Server::start_in(&root);
@@ -370,4 +372,53 @@ fn round_trips_are_quick() {
     println!("{} キー  中央値 {:?}  99% {:?}  最長 {:?}", times.len(), at(50), at(99), times[times.len() - 1]);
     assert!(at(50) < Duration::from_millis(5));
     assert!(at(99) < Duration::from_millis(20));
+}
+
+/// かな キーで、数学と日常のモードを替える。打ちかけは確定してから替わり、日常では辞書と記号が変わる。
+#[test]
+#[ignore]
+fn switches_modes() {
+    // VK_DBE_HIRAGANA (かな キー)
+    const KANA: u16 = 0xF2;
+    let _one = one_at_a_time();
+    SHIFT.store(SHIFTED, Ordering::Relaxed);
+    let server = Server::start();
+    std::thread::sleep(Duration::from_millis(500));
+    let field = Field::new();
+    field.type_text("hokaku.");
+    assert_eq!(field.text(), "補角.");
+    assert!(field.key(KANA));
+    assert_eq!((field.text().as_str(), field.composing()), ("補角.", false));
+    field.type_text("hokaku.");
+    assert!(field.key(ENTER));
+    assert_eq!(field.text(), "補角.捕獲。");
+    assert!(field.key(KANA));
+    field.type_text("hokaku");
+    assert!(field.key(ENTER));
+    assert_eq!(field.text(), "補角.捕獲。補角");
+    drop(server);
+}
+
+/// 数学のモードの Tab は予測。打っていないときの Tab は、アプリのもの。
+#[test]
+#[ignore]
+fn tab_predicts_in_math_mode() {
+    const TAB: u16 = 0x09;
+    let _one = one_at_a_time();
+    SHIFT.store(SHIFTED, Ordering::Relaxed);
+    let server = Server::start();
+    std::thread::sleep(Duration::from_millis(500));
+    let field = Field::new();
+    assert!(!field.key(TAB), "打っていないときは、アプリのもの");
+    field.type_text("kohomo");
+    assert!(field.key(TAB));
+    assert!(field.key(ENTER));
+    assert_eq!(field.text(), "コホモロジー");
+    // 予測を選んだまま、続けて打てる
+    field.type_text("kohomo");
+    assert!(field.key(TAB));
+    field.type_text("no");
+    assert!(field.key(ENTER));
+    assert_eq!(field.text(), "コホモロジーコホモロジーの");
+    drop(server);
 }

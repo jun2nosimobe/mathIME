@@ -41,6 +41,8 @@ pub struct Core {
     client: Cell<u32>,
     /// 切っているか。Windows の側の入切 (OPENCLOSE) は、ほかのプログラムや Windows が勝手に変えるので、元にしない。
     off: Cell<bool>,
+    /// 日常のモードか。タスクバーの字にだけ使う (変換は exe が今のモードで行う)。exe の返事と、exe が覚えているモード (HKCU) から知る。
+    daily: Cell<bool>,
     cookies: RefCell<Vec<u32>>,
     link: RefCell<Link>,
     composition: RefCell<Option<(ITfComposition, ITfContext)>>,
@@ -72,6 +74,8 @@ enum Step {
     /// 見えているとおりに確定してから、アプリに渡す。
     Finish,
     Switch(bool),
+    /// 数学と日常のモードを替える。
+    Mode,
 }
 
 type Body = Box<dyn FnOnce(u32) -> Result<()>>;
@@ -177,6 +181,8 @@ impl Core {
                 return Step::Switch(true);
             } else if has(&keys.off) {
                 return Step::Switch(false);
+            } else if has(&keys.mode) && !self.is_off() {
+                return Step::Mode;
             }
             press.typed || has(if composing { &keys.composing } else { &keys.idle })
         };
@@ -245,6 +251,9 @@ impl Core {
             let lost = composing && (stale || !link.is_connected());
             if lost { None } else { link.send(event) }
         };
+        if let Some(daily) = reply.as_ref().and_then(|r| r.daily) {
+            self.set_daily(daily);
+        }
         let Some(reply) = reply else {
             // 相手がいなくなった。見えている文字と、いま打った文字を残す
             let mut text = self.shown.borrow().clone();
@@ -421,6 +430,32 @@ impl Core {
         }
         self.off.set(!on);
         let _ = self.tell_open();
+        self.refresh_bar();
+    }
+
+    /// 数学と日常のモードを替える。打っている途中なら、見えているとおりに確定してから。
+    pub fn switch_mode(self: &Rc<Self>, context: &ITfContext) {
+        if self.composing() {
+            self.press(context, Event::Finish);
+        }
+        let reply = self.link.borrow_mut().send(Event::Mode);
+        if let Some(daily) = reply.and_then(|r| r.daily) {
+            self.set_daily(daily);
+        }
+    }
+
+    fn set_daily(&self, daily: bool) {
+        if self.daily.replace(daily) != daily {
+            self.refresh_bar();
+        }
+    }
+
+    pub fn is_daily(&self) -> bool {
+        self.daily.get()
+    }
+
+    /// タスクバーの表示を描き直してもらう。
+    fn refresh_bar(&self) {
         let bar = self.bar.borrow().clone();
         if let Some(bar) = bar {
             unsafe {
@@ -434,8 +469,15 @@ impl Core {
         self.off.get() || crate::link::is_elevated()
     }
 
+    /// タスクバーの字。切なら A、入なら 数学のモードは あ、日常のモードは 日。
     pub fn mark(&self) -> &'static str {
-        if self.is_off() { "A" } else { "あ" }
+        if self.is_off() {
+            "A"
+        } else if self.is_daily() {
+            "日"
+        } else {
+            "あ"
+        }
     }
 
     pub fn set_bar(&self, bar: Option<ITfLangBarItemSink>) {
@@ -456,6 +498,7 @@ impl Core {
             }
         }
         let _ = self.tell_open();
+        self.daily.set(crate::link::saved_daily().unwrap_or(false));
         self.link.borrow_mut().prepare();
         // 表示が出なくても、打てるようにはする
         let button: ITfLangBarItemButton = Button(self.clone()).into();
@@ -581,7 +624,7 @@ impl ITfKeyEventSink_Impl for Watcher_Impl {
         guard(|| {
             let Some(context) = context.as_ref() else { return Ok(false.into()) };
             let taken = match self.0.judge(context, w, l) {
-                Step::Take(_) | Step::Switch(_) => true,
+                Step::Take(_) | Step::Switch(_) | Step::Mode => true,
                 Step::Pass => false,
                 // アプリに渡すキーは OnKeyDown に来ないので、ここで確定する。2 度呼ばれても、2 度目は Pass になる
                 Step::Finish => self.0.press(context, Event::Finish),
@@ -599,6 +642,10 @@ impl ITfKeyEventSink_Impl for Watcher_Impl {
                 Step::Finish => self.0.press(context, Event::Finish),
                 Step::Switch(on) => {
                     self.0.switch(on);
+                    true
+                }
+                Step::Mode => {
+                    self.0.switch_mode(context);
                     true
                 }
             };
@@ -650,8 +697,14 @@ impl ITfThreadMgrEventSink_Impl for Watcher_Impl {
 }
 
 impl ITfThreadFocusSink_Impl for Watcher_Impl {
+    /// このウィンドウに戻った。ほかのアプリやトレイでモードが替わっていれば、タスクバーの字を合わせる。
     fn OnSetThreadFocus(&self) -> Result<()> {
-        Ok(())
+        guard(|| {
+            if let Some(daily) = crate::link::saved_daily() {
+                self.0.set_daily(daily);
+            }
+            Ok(())
+        })
     }
 
     /// 別のウィンドウに移った。

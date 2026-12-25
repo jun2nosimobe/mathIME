@@ -23,6 +23,7 @@ const ACTIONS: &[(&str, Key)] = &[
     ("ひらがな", Key::Hiragana),
     ("カタカナ", Key::Katakana),
     ("英字", Key::Raw),
+    ("予測", Key::Predict),
 ];
 
 /// 割り当てを自分で決めていた頃の DLL が使う名前。まだ開き直していないアプリに残っている。
@@ -57,9 +58,12 @@ pub fn built_in() -> Keymap {
     parse(DEFAULT).unwrap()
 }
 
-/// 設定の画面で選べる働き。入切・入・切 は、打っていないときにも効く。
+/// いつでも効く働き (打っていないときにも)。DLL が受け取って、exe に知らせる。
+const ANYTIME: [&str; 4] = ["入切", "入", "切", "モードを替える"];
+
+/// 設定の画面で選べる働き。
 pub fn actions() -> impl Iterator<Item = &'static str> {
-    ACTIONS.iter().map(|a| a.0).chain(["入切", "入", "切"])
+    ACTIONS.iter().map(|a| a.0).chain(ANYTIME)
 }
 
 /// 設定の画面で選べるキー (修飾キーは別に選ぶ)。英字と数字は、Ctrl・Alt・Win と組み合わせたときだけ。
@@ -83,7 +87,7 @@ pub fn render(entries: &[(String, String)]) -> Result<String, String> {
         return Err(format!("知らない働き: {key} {action}"));
     }
     let mut out: String = DEFAULT.lines().take_while(|l| l.starts_with('#')).map(|l| format!("{l}\n")).collect();
-    for (title, list) in [("打っている間", ACTIONS.iter().map(|a| a.0).collect::<Vec<_>>()), ("いつでも", vec!["入切", "入", "切"])] {
+    for (title, list) in [("打っている間", ACTIONS.iter().map(|a| a.0).collect::<Vec<_>>()), ("いつでも", ANYTIME.to_vec())] {
         out += &format!("\n# {title}\n");
         for action in list {
             entries.iter().filter(|e| e.1 == action).for_each(|(k, a)| out += &format!("{k}\t{a}\n"));
@@ -99,7 +103,7 @@ pub fn default_text() -> &'static str {
 
 fn parse(text: &str) -> Result<Keymap, String> {
     let mut names: Vec<(String, Key)> = Vec::new();
-    let mut keys = Keys { toggle: Vec::new(), on: Vec::new(), off: Vec::new(), composing: Vec::new(), idle: Vec::new() };
+    let mut keys = Keys { toggle: Vec::new(), on: Vec::new(), off: Vec::new(), mode: Vec::new(), composing: Vec::new(), idle: Vec::new() };
     for line in text.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (name, action) = line.split_once('\t').map(|(a, b)| (a.trim(), b.trim())).ok_or_else(|| format!("keys.tsv: {line}"))?;
         // 1 文字の名前は、打った文字と区別できない
@@ -110,6 +114,7 @@ fn parse(text: &str) -> Result<Keymap, String> {
             "入切" => keys.toggle.push(name.into()),
             "入" => keys.on.push(name.into()),
             "切" => keys.off.push(name.into()),
+            "モードを替える" => keys.mode.push(name.into()),
             _ => {
                 let action = ACTIONS.iter().find(|a| a.0 == action).ok_or_else(|| format!("keys.tsv: 知らない働き: {line}"))?;
                 names.push((name.into(), action.1));
@@ -151,11 +156,13 @@ mod tests {
         assert_eq!(map.read("Shift+無変換"), Key::CommitRaw);
         assert_eq!(map.read("CommitRaw"), Key::CommitRaw);
         assert_eq!(map.read("Space"), Key::Space);
+        assert_eq!(map.read("Tab"), Key::Predict);
         // Shift を押したままの Enter も、確定
         assert_eq!(map.read("Shift+Enter"), Key::Enter);
         assert_eq!(map.read("Ctrl+S"), Key::Other);
         assert_eq!(map.read("Other"), Key::Other);
         assert_eq!(map.keys.toggle, ["半角/全角"]);
+        assert_eq!(map.keys.mode, ["かな"]);
         assert!(map.keys.composing.iter().any(|k| k == "Shift+Enter"));
     }
 

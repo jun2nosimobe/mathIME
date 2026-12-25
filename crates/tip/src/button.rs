@@ -1,4 +1,4 @@
-//! タスクバーの入力の表示。入なら「あ」、切なら「A」。押すと切り替わる。
+//! タスクバーの入力の表示。入なら「あ」(数学のモード) か「日」(日常のモード)、切なら「A」。押すと入切が切り替わる。
 
 use crate::guard;
 use crate::service::Core;
@@ -44,8 +44,10 @@ impl ITfLangBarItem_Impl for Button_Impl {
             "mathIME: 管理者のアプリでは使えません (英数)"
         } else if self.0.is_off() {
             "mathIME: 切 (英数)"
+        } else if self.0.is_daily() {
+            "mathIME: 入 (日常のモード)"
         } else {
-            "mathIME: 入 (日本語・英語・TeX)"
+            "mathIME: 入 (数学のモード: 日本語・英語・TeX)"
         }
         .into())
     }

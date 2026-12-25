@@ -1,6 +1,5 @@
 //! 語の並びを文節にまとめ、文節ごとの候補を出す。
 
-use crate::dict::bonus;
 use crate::engine::{Context, Engine, Kind, Word};
 use crate::link::Tail;
 use crate::pos::{class, NOUN, SYMBOL};
@@ -33,6 +32,8 @@ pub struct Candidate {
 const PATHS: usize = 60;
 /// 修飾付きの形を、遅くともこの番号 (0 から) までに出す。
 const SEEN: usize = 3;
+/// 候補に出す、つづりを直した形の数。
+const SPELLINGS: usize = 3;
 
 /// 候補の道。表記は持たず、語をさかのぼって作る (1 打鍵ごとに何千もの道を作るので、文字列をつなぐと遅い)。
 #[derive(Clone, Copy)]
@@ -172,7 +173,14 @@ impl Engine {
         push(raw.clone(), NOUN, NOUN, Kind::English, 0);
         // 修飾付きの形は、打ったままの英字のすぐ後ろに。日本語としても読めるときは、その後ろの方に埋もれないように
         let at = out.iter().position(|c| c.text == raw).map_or(0, |i| i + 1).min(SEEN);
-        for (i, text) in self.accents.forms(&raw).into_iter().enumerate() {
+        for (i, text) in self.accents().forms(&raw).into_iter().enumerate() {
+            out.insert((at + i).min(out.len()), Candidate { text, lid: NOUN, rid: NOUN, kind: Kind::English, id: 0 });
+        }
+        // つづりを間違えた英単語なら、直した形も同じ所に。ローマ字としても読めて、日本語と見たなら出さない (Tab なら出る)
+        let japanese = out.first().is_none_or(|c| c.text != raw) && crate::romaji::reading(&raw).is_some();
+        let spellings = if japanese { Vec::new() } else { self.spellings(&raw, SPELLINGS) };
+        for (i, text) in spellings.into_iter().enumerate() {
+            out.retain(|c| c.text != text);
             out.insert((at + i).min(out.len()), Candidate { text, lid: NOUN, rid: NOUN, kind: Kind::English, id: 0 });
         }
         out
@@ -215,10 +223,10 @@ impl Engine {
         }
         let last = std::mem::take(&mut at[end - start]);
         if let Some(next) = right {
-            let (row, pairs) = (self.dict.connections(next.lid), if next.id != 0 && self.weights.pairs { self.dict.pairs(next.id) } else { &[] });
+            let (row, pairs) = (self.dict.connections(next.lid), self.pairs(next.id));
             for &i in &last {
                 let p = &mut paths.all[i as usize];
-                p.cost += row[p.after.rid as usize] as i32 - bonus(pairs, p.after.last);
+                p.cost += row.cost(p.after.rid) - pairs.bonus(p.after.last);
             }
         }
         paths.best(last, PATHS).into_iter().map(|i| &paths.all[i as usize]).map(|p| (paths.text(p), *p)).collect()

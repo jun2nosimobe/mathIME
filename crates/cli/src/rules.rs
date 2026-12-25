@@ -1,7 +1,7 @@
 //! 変換の規則の一覧。1 つずつ切って、評価の文がどれだけ変わるかを測る。
 
 use crate::{load, Result};
-use mk_core::{Accents, Engine, Habits, Word};
+use mk_core::{Accents, Engine, Habits, Math, Word};
 use mk_data::check::{cases, convert, join, normal, parallel, regress};
 
 /// 使えなくするための、とても高いコスト。
@@ -21,18 +21,23 @@ const RULES: &[Rule] = &[
     Rule { name: "英単語をつなげた語", keys: "welldefinedsei", want: "welldefined性", off: |e| e.weights.compound = NEVER },
     Rule { name: "英語を続けない", keys: "derivedkenn", want: "derived圏", off: |e| e.weights.glued = 0 },
     Rule { name: "つづりの癖", keys: "shannonnoteiri", want: "Shannonの定理", off: |e| e.habits = Habits::default() },
-    Rule { name: "修飾付きの語", keys: "kunnethnokousiki", want: "Kunnethの公式", off: |e| e.accents = Accents::default() },
-    Rule { name: "記号の隣の母音", keys: "a=btosuru", want: "a=bとする", off: |e| e.weights.variable = NEVER },
-    Rule { name: "1 字だけの n", keys: "n-zigenn", want: "n-次元", off: |e| e.weights.lone_n = false },
-    Rule { name: "式の後ろの助詞", keys: "$x$ to", want: "$x$ と", off: |e| e.weights.particles = false },
-    Rule { name: "数を表す式 (数字)", keys: "$1$tume", want: "$1$つ目", off: |e| e.weights.digits = NEVER },
-    Rule { name: "数を表す式 (文字)", keys: "$n$konotenn", want: "$n$個の点", off: |e| e.weights.letters = NEVER },
-    Rule { name: "数としてつなぐ 1 字", keys: "psinn", want: "p進", off: |e| e.weights.letter = NEVER },
+    Rule { name: "修飾付きの語", keys: "kunnethnokousiki", want: "Kunnethの公式", off: |e| math(e).accents = Accents::default() },
+    Rule { name: "記号の隣の母音", keys: "a=btosuru", want: "a=bとする", off: |e| math(e).weights.variable = NEVER },
+    Rule { name: "1 字だけの n", keys: "n-zigenn", want: "n-次元", off: |e| math(e).weights.lone_n = false },
+    Rule { name: "式の後ろの助詞", keys: "$x$ to", want: "$x$ と", off: |e| math(e).weights.particles = false },
+    Rule { name: "数を表す式 (数字)", keys: "$1$tume", want: "$1$つ目", off: |e| math(e).weights.digits = NEVER },
+    Rule { name: "数を表す式 (文字)", keys: "$n$konotenn", want: "$n$個の点", off: |e| math(e).weights.letters = NEVER },
+    Rule { name: "数としてつなぐ 1 字", keys: "psinn", want: "p進", off: |e| math(e).weights.letter = NEVER },
     Rule { name: "伸ばし棒", keys: "do-biru-to", want: "ドービルーと", off: |e| e.weights.long = NEVER },
     Rule { name: "日本語の後のハイフン", keys: "kennkyuu-", want: "研究ー", off: |e| e.weights.dash = 0 },
     Rule { name: "n 1 つの ん", keys: "konna", want: "こんな", off: |e| e.weights.single_n = 0 },
     Rule { name: "語の組", keys: "$x$noti", want: "$x$の値", off: |e| e.weights.pairs = false },
 ];
+
+/// 数学のモードの規則。mk rules は数学のモードで測る。
+fn math(e: &mut Engine) -> &mut Math {
+    e.math.as_mut().expect("数学のモードで測る")
+}
 
 /// 語の切れ目。文に出てこない文字。
 const CUT: char = '¦';

@@ -9,6 +9,7 @@
 #                                                (配った形では、辞書と設定も exe の隣に置く。自分の語と、直した設定は上書きしない)
 #   入力方式の一覧                                日本語に 1 つ足す。既定の入力方式は変えない
 #   スタートメニュー                              「mathIME の設定」を足す
+#   HKCU\Software\mathIME                       今のモード (数学・日常)。exe が書き、DLL が読む。-Remove で消す
 # 前の名前 (mathkeyboard) で入れたものがあれば、自分の語と設定を移して、残りは片付ける。
 param([switch]$Remove, [switch]$Elevated, [string]$Server)
 $ErrorActionPreference = 'Stop'
@@ -108,6 +109,21 @@ function Move-OldUser {
     Write-Output "前の名前 (mathkeyboard) のフォルダから、自分の語と設定を移しました: $user"
 }
 
+# 0.1.5 から: モードを替えるキーの無い、前からのキーの割り当てに、かな キーを足す (かな に別の働きがあれば足さない)
+function Add-NewKeys {
+    $keys = Join-Path $user 'settings\keys.tsv'
+    if (-not (Test-Path $keys)) { return }
+    # 後から足した働き。働きもキーもまだ使っていなければ足す
+    foreach ($pair in @(@('かな', 'モードを替える'), @('Tab', '予測'))) {
+        $text = [IO.File]::ReadAllText($keys)
+        $key, $action = $pair
+        if ($text -match "(?m)\t$action\s*$" -or $text -match "(?m)^$key\t") { continue }
+        if (-not $text.EndsWith("`n")) { $text += "`n" }
+        [IO.File]::WriteAllText($keys, $text + "$key`t$action`n", (New-Object Text.UTF8Encoding $false))
+        Write-Output "キーの割り当てに「$key → $action」を足しました"
+    }
+}
+
 # 自分の語と設定は、入れ直したときのために残す
 function Clear-User([string]$Folder) {
     if (-not (Test-Path $Folder)) { return }
@@ -124,6 +140,8 @@ if ($Remove) {
     foreach ($link in $shortcut, $oldShortcut) { if (Test-Path $link) { Remove-Item $link } }
     Clear-User $user
     Clear-User $oldUser
+    # exe が覚えたモード
+    if (Test-Path 'HKCU:\Software\mathIME') { Remove-Item 'HKCU:\Software\mathIME' -Recurse }
     Write-Output '取り消しました。'
     foreach ($folder in $user, $oldUser) { if (Test-Path $folder) { Write-Output "自分の語と設定は残しました: $folder" } }
 } else {
@@ -142,10 +160,11 @@ if ($Remove) {
     Copy-Item (Join-Path $built 'mathime.exe') $exe
     if ($packaged) {
         New-Item -ItemType Directory -Force (Join-Path $user 'data'), (Join-Path $user 'settings') | Out-Null
-        Copy-Item (Join-Path $built 'data\base.dict') (Join-Path $user 'data\base.dict')
+        Copy-Item (Join-Path $built 'data\base.dict'), (Join-Path $built 'data\daily.dict') (Join-Path $user 'data')
         # 設定は、まだ無いものだけ置く (直したものを上書きしない)
         Get-ChildItem (Join-Path $built 'settings') -File | Where-Object { -not (Test-Path (Join-Path $user "settings\$($_.Name)")) } | Copy-Item -Destination (Join-Path $user 'settings')
     }
+    Add-NewKeys
     if (-not [Mk.Native]::InstallLayoutOrTip($tip, 0)) { throw '入力方式の一覧に足せませんでした' }
     # スタートメニューから設定の窓を開けるように
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)

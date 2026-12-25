@@ -18,6 +18,7 @@
 //! | 入力の状態 | session.rs | `Session::press` | キーを受け取り、上を呼び、アプリに見せるものを返す |
 //!
 //! 係数はすべて weights.rs、隣の打鍵を見る規則は near.rs、品詞の番号は pos.rs に置く。
+//! 数学のモードだけの規則 (TeX・式の文字・修飾付きの語) は math.rs にまとめ、日常のモードでは使わない (`Engine::math` が None)。
 //! コストの内訳の表示 (explain.rs) も、つなぐコストは link.rs で決めるので、変換と食い違わない。
 
 pub mod accents;
@@ -30,10 +31,13 @@ pub mod kana;
 mod left;
 pub mod letters;
 pub mod link;
+pub mod math;
 mod near;
 pub mod pos;
+mod predict;
 pub mod romaji;
 pub mod session;
+pub mod spell;
 pub mod symbols;
 mod tex;
 pub mod user;
@@ -42,12 +46,13 @@ pub mod words;
 
 pub use accents::Accents;
 pub use clause::{Candidate, Clause};
-pub use engine::{Context, Engine, Fixed, Kind, Request, Word};
+pub use engine::{Context, Engine, Fixed, Kind, Mode, Request, Word};
 pub use dict::{Dict, DictSource};
 pub use explain::Part;
 pub use link::Cost;
+pub use math::Math;
 pub use romaji::Habits;
 pub use session::{Key, Output, Piece, Preview, Session};
 pub use user::UserDict;
-pub use weights::Weights;
+pub use weights::{MathWeights, Weights};
 pub use words::Note;

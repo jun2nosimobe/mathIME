@@ -3,7 +3,7 @@ use mk_core::{Context, Key, Session};
 use std::time::Instant;
 fn main() {
     let t = Instant::now();
-    let e = mk_data::load(&mk_data::root()).unwrap().0;
+    let e = mk_data::load(&mk_data::root(), mk_data::env_mode()).unwrap().0;
     println!("読み込み {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
     let cases = mk_data::check::cases().unwrap();
     let (mut press, mut preview, mut plain) = (vec![], vec![], vec![]);

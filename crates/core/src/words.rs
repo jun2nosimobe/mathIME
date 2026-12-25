@@ -1,11 +1,11 @@
 //! 打鍵の各位置から始まる語を、日本語・英語・数式・記号のどれも区別せずに並べる。
+//! 数学のモードだけの語 (TeX、数としてつなぐ英字、式の文字、修飾付きの語) は math.rs が決める。
 
-use crate::dict::{Lang, Trie};
+use crate::dict::{extra_id, Dict, Lang, Trie};
 use crate::engine::{Engine, Fixed, Kind};
-use crate::pos::{NOUN, NUMBER, SYMBOL};
+use crate::pos::{NOUN, NUMBER};
 use crate::symbols::{symbol, symbol_id};
-use crate::tex::{command_end, math_end};
-use crate::{kana, letters, near, romaji};
+use crate::{kana, letters, math, near, romaji};
 use std::collections::BTreeMap;
 
 /// 語の出どころ。内訳を見せるときに使う。
@@ -40,6 +40,8 @@ pub enum Note {
 #[derive(Clone, Copy)]
 pub(crate) enum Surface {
     System(u32),
+    /// 足す辞書 (Engine::extra) の語。
+    Extra(u32),
     User(u32),
     /// 打ったとおり。
     Raw,
@@ -69,11 +71,38 @@ impl Arc {
     }
 }
 
+/// 日本語の語の木をたどっている場所。その先に語が無くなった木は None。
+#[derive(Clone, Copy)]
+struct At {
+    /// 辞書と、足す辞書 (Engine::word_dicts の順)。
+    dicts: [Option<u32>; 2],
+    user: Option<u32>,
+}
+
 impl Engine {
+    /// 日本語の語を引く辞書。
+    fn word_dicts(&self) -> [Option<&Dict>; 2] {
+        [Some(&self.dict), self.extra.as_ref()]
+    }
+
+    /// 辞書の節で終わる語 (コスト・品詞・表記の出どころ・番号)。
+    fn words_at(&self, dicts: [Option<u32>; 2], mut found: impl FnMut(i32, u16, u16, Surface, u32)) {
+        for (n, dict) in self.word_dicts().into_iter().enumerate() {
+            let (Some(dict), Some(node)) = (dict, dicts[n]) else { continue };
+            let trie = dict.trie(Lang::Japanese);
+            for e in trie.entries_at(node) {
+                let x = &trie.entries[e as usize];
+                let (surface, id) = if n == 0 { (Surface::System(e), x.id()) } else { (Surface::Extra(e), extra_id(x)) };
+                found(x.cost as i32, x.lid, x.rid, surface, id);
+            }
+        }
+    }
+
     pub(crate) fn surface(&self, arc: &Arc, keys: &[u8], start: usize, fixed: &[Fixed]) -> String {
         let raw = || String::from_utf8_lossy(&keys[start..arc.end as usize]).into_owned();
         match arc.surface {
             Surface::System(e) => self.dict.japanese_text(e).into_owned(),
+            Surface::Extra(e) => self.extra.as_ref().map_or_else(raw, |d| d.japanese_text(e).into_owned()),
             Surface::User(w) => self.user.words[w as usize].text.clone(),
             Surface::Raw if matches!(arc.note, Note::English | Note::Accented) => {
                 let raw = raw();
@@ -102,7 +131,7 @@ impl Engine {
                 return Some(text.to_string());
             }
         }
-        let forms = self.accents.forms(typed);
+        let forms = self.accents().forms(typed);
         forms.iter().any(|w| w.starts_with(char::is_uppercase)).then(|| typed[..1].to_ascii_uppercase() + &typed[1..])
     }
 
@@ -123,37 +152,41 @@ impl Engine {
     }
 
     fn japanese(&self, keys: &[u8], i: usize, limit: usize, fin: bool, out: &mut Vec<Arc>) {
-        let trie = self.dict.trie(Lang::Japanese);
-        let mut stack = vec![(Some(Trie::ROOT), Some(0u32), i, 0i32)];
-        while let Some((system, user, p, extra)) = stack.pop() {
+        let tries = self.word_dicts().map(|d| d.map(|d| d.trie(Lang::Japanese)));
+        let mut stack = vec![(At { dicts: tries.map(|t| t.map(|_| Trie::ROOT)), user: Some(0) }, i, 0i32)];
+        while let Some((at, p, extra)) = stack.pop() {
             if p >= limit {
                 continue;
             }
             if p > i {
-                self.open_n(keys, p, limit, (system, user), extra, out);
+                self.open_n(keys, p, limit, at, extra, out);
             }
             romaji::steps(keys, p, fin, self.weights.single_n, &self.habits, |step| {
                 if step.end > limit {
                     return;
                 }
-                let system = system.and_then(|s| step.kana.iter().try_fold(s, |s, &k| trie.child(s, k)));
-                let user = user.and_then(|u| step.kana.iter().try_fold(u, |u, &k| self.user.child(u, k)));
+                let mut dicts = at.dicts;
+                for (node, trie) in dicts.iter_mut().zip(&tries) {
+                    *node = node.zip(*trie).and_then(|(s, trie)| step.kana.iter().try_fold(s, |s, &k| trie.child(s, k)));
+                }
+                let user = at.user.and_then(|u| step.kana.iter().try_fold(u, |u, &k| self.user.child(u, k)));
                 let (end, extra) = (step.end as u32, extra + step.cost);
                 let mut push = |cost: i32, lid, rid, surface, id, note| out.push(Arc { end, cost: cost + extra, lid, rid, kind: Kind::Japanese, surface, id, note });
-                for e in system.map(|s| trie.entries_at(s)).into_iter().flatten() {
-                    let x = &trie.entries[e as usize];
-                    push(x.cost as i32, x.lid, x.rid, Surface::System(e), x.id(), Note::Dictionary);
-                }
+                let mut known = false;
+                self.words_at(dicts, |cost, lid, rid, surface, id| {
+                    known = true;
+                    push(cost, lid, rid, surface, id, Note::Dictionary);
+                });
                 for &w in user.map(|u| self.user.words_at(u)).into_iter().flatten() {
                     push(self.user.words[w as usize].cost, NOUN, NOUN, Surface::User(w), 0, Note::Own);
                 }
-                let known = system.is_some_and(|s| !trie.entries_at(s).is_empty()) || user.is_some_and(|u| !self.user.words_at(u).is_empty());
+                known |= user.is_some_and(|u| !self.user.words_at(u).is_empty());
                 if p == i && (!known || step.kana == [kana::LONG]) {
                     let k = [step.kana[0], step.kana.get(1).copied().unwrap_or(0)];
                     push(self.weights.unknown_kana * step.kana.len() as i32, NOUN, NOUN, Surface::Kana(k), 0, Note::Kana);
                 }
-                if system.is_some() || user.is_some() {
-                    stack.push((system, user, step.end, extra));
+                if dicts != [None; 2] || user.is_some() {
+                    stack.push((At { dicts, user }, step.end, extra));
                 }
             });
         }
@@ -161,21 +194,19 @@ impl Engine {
 
     /// 母音の前の n 1 つを ん と読んで、ここで終わる語 (heimenor の 平面)。ふつうは なにぬねの と読むので、
     /// 次が英単語のときだけ使えるようにする (Context::open_n)。かに を 缶+i と読まないように、英単語は 2 字以上。
-    fn open_n(&self, keys: &[u8], p: usize, limit: usize, at: (Option<u32>, Option<u32>), extra: i32, out: &mut Vec<Arc>) {
+    fn open_n(&self, keys: &[u8], p: usize, limit: usize, at: At, extra: i32, out: &mut Vec<Arc>) {
         let vowel = |k: Option<&u8>| k.is_some_and(|c| b"aiueo".contains(c));
         if keys[p] != b'n' || !vowel(keys.get(p + 1)) || !keys.get(p + 2).is_some_and(u8::is_ascii_lowercase) || p + 3 > limit {
             return;
         }
-        let trie = self.dict.trie(Lang::Japanese);
         let end = p as u32 + 1;
         let cost = extra + self.weights.open_n;
-        if let Some(s) = at.0.and_then(|s| trie.child(s, kana::N)) {
-            for e in trie.entries_at(s) {
-                let x = &trie.entries[e as usize];
-                out.push(Arc { end, cost: x.cost as i32 + cost, lid: x.lid, rid: x.rid, kind: Kind::Japanese, surface: Surface::System(e), id: x.id(), note: Note::OpenN });
-            }
+        let mut dicts = at.dicts;
+        for (node, dict) in dicts.iter_mut().zip(self.word_dicts()) {
+            *node = node.zip(dict).and_then(|(s, dict)| dict.trie(Lang::Japanese).child(s, kana::N));
         }
-        if let Some(u) = at.1.and_then(|u| self.user.child(u, kana::N)) {
+        self.words_at(dicts, |word, lid, rid, surface, id| out.push(Arc { end, cost: word + cost, lid, rid, kind: Kind::Japanese, surface, id, note: Note::OpenN }));
+        if let Some(u) = at.user.and_then(|u| self.user.child(u, kana::N)) {
             for &w in self.user.words_at(u) {
                 out.push(Arc { end, cost: self.user.words[w as usize].cost + cost, lid: NOUN, rid: NOUN, kind: Kind::Japanese, surface: Surface::User(w), id: 0, note: Note::OpenN });
             }
@@ -184,12 +215,8 @@ impl Engine {
 
     fn literals(&self, keys: &[u8], i: usize, limit: usize, out: &mut Vec<Arc>) {
         let c = keys[i];
-        if c == b'$' {
-            let end = math_end(keys, i).0;
-            // 数を表す式の後ろは、数の後ろと同じにもつなぐ ($1$つ目、$n$個)。前は、ほかの式と同じ
-            if let Some(cost) = self.count(&keys[i..end]).filter(|_| end <= limit) {
-                out.push(Arc { end: end as u32, cost, lid: NOUN, rid: NUMBER, kind: Kind::Tex, surface: Surface::Raw, id: 0, note: Note::Count });
-            }
+        if self.math.as_ref().is_some_and(|m| self.tex(m, keys, i, limit, out)) {
+            return;
         }
         let mut counted = Vec::new();
         let mut push = |end: usize, cost: i32, id: u16, kind: Kind, surface: Surface, note: Note| {
@@ -198,14 +225,6 @@ impl Engine {
             }
         };
         match c {
-            b'$' => {
-                let (end, closed) = math_end(keys, i);
-                push(end, 0, NOUN, Kind::Tex, Surface::Raw, Note::Math);
-                if !closed {
-                    push(i + 1, self.weights.open_math, SYMBOL, Kind::Symbol, Surface::Symbol, Note::Symbol);
-                }
-            }
-            b'\\' => push(command_end(keys, i), 0, NOUN, Kind::Tex, Surface::Raw, Note::Math),
             b'0'..=b'9' => push(number_end(keys, i), 0, NUMBER, Kind::Number, Surface::Raw, Note::Number),
             b' ' => push(i + 1, 0, 0, Kind::Space, Surface::Raw, Note::Space),
             _ if !c.is_ascii_alphabetic() => {
@@ -226,24 +245,15 @@ impl Engine {
         }
     }
 
-    /// 式を数と見るコスト。等式や関係の式は、数ではない。
-    fn count(&self, math: &[u8]) -> Option<i32> {
-        let inner = math.strip_prefix(b"$")?.strip_suffix(b"$").unwrap_or(&math[1..]);
-        if !inner.is_empty() && inner.iter().all(|c| c.is_ascii_digit() || *c == b'.') {
-            return Some(self.weights.digits);
-        }
-        let plain = !inner.is_empty() && inner.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"+-^_{}() ".contains(c));
-        plain.then_some(self.weights.letters)
-    }
-
     fn english(&self, keys: &[u8], i: usize, push: &mut impl FnMut(usize, i32, Note)) {
         let w = &self.weights;
         let capital = if keys[i].is_ascii_uppercase() { w.capital } else { 0 };
         let trie = self.dict.trie(Lang::English);
         // 英字のつもりで打ったと見て、安くする分
         let favour = |j: usize| if self.favoured(keys, i, j) { w.delimited } else { 0 };
-        if near::variable(keys, i) {
-            push(i + 1, w.variable, Note::Variable);
+        let math = self.math.as_ref();
+        if let Some(m) = math.filter(|_| math::variable(keys, i)) {
+            push(i + 1, m.weights.variable, Note::Variable);
         }
 
         // (次の部分の始まり, ハイフンなしでつないだか) ごとの、そこまでのいちばん安いコスト。
@@ -275,7 +285,7 @@ impl Engine {
             }
         }
         let own = self.user.english.iter().map(|(word, cost)| (word, *cost, Note::Own));
-        let accented = self.accents.words.iter().map(|word| (word, w.accented, Note::Accented));
+        let accented = math.into_iter().flat_map(|m| m.accents.words.iter().map(|word| (word, m.weights.accented, Note::Accented)));
         for (word, cost, note) in own.chain(accented) {
             let j = i + word.len();
             if keys.get(i..j).is_some_and(|k| k.eq_ignore_ascii_case(word.as_bytes())) {
@@ -330,16 +340,16 @@ impl Engine {
             let cost = w.unknown + letters + self.letters.end(before) + capital * 2 + favour(j) + if tail { w.particle_tail } else { 0 }
                 + if whole.contains(&j) { w.fragment } else { 0 };
             push(j, cost, Note::Unknown);
-            if j == i + 1 && c.is_ascii_lowercase() {
-                push(j, cost + w.letter, Note::Count);
+            if let Some(m) = math.filter(|_| j == i + 1 && c.is_ascii_lowercase()) {
+                push(j, cost + m.weights.letter, Note::Count);
             }
         }
     }
 
     /// 隣の打鍵から、英字のつもりで打ったと見るか。
     pub(crate) fn favoured(&self, keys: &[u8], i: usize, j: usize) -> bool {
-        let w = &self.weights;
-        (near::delimited(keys, i, j) || (w.lone_n && near::lone_n(keys, i, j))) && !(w.particles && near::particle(keys, i, j))
+        let math = self.math.as_ref();
+        (near::delimited(keys, i, j) || math.is_some_and(|m| m.favours(keys, i, j))) && !math.is_some_and(|m| m.disfavours(keys, i, j))
     }
 }
 

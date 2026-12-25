@@ -17,6 +17,9 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const USAGE: &str = "\
 mk build-dict 日本語の辞書.db つながりの表.dat id.def 英語の辞書.db   基本の辞書 (data/base.dict) を作る
 mk try 打鍵 [打鍵 …]                                        変換して、語の切れ目と候補を出す
+mk predict 打鍵 [打鍵 …] | -                                打鍵で始まる語の予測 (Tab) を、安い順に出す。- なら打鍵を標準入力から読む
+mk spell つづり [つづり …]                                  つづりを直した形を、近い順に出す
+mk spell つづりと正しい形.tsv                                直した形が 1 番目・3 番目までに出る割合と、文に挟んだときの割合を測る
 mk why 打鍵 [出てほしい文]                                   なぜその変換になるか。出てほしい文との差を、語ごとのコストで出す
 mk rules [規則の名前]                                       規則を 1 つずつ切って、評価の文がどれだけ変わるかを測る (名前を書けば、変わる文も出す)
 mk type 打鍵                                               1 打鍵ごとの見え方 (空白は変換、最後に Enter)
@@ -36,7 +39,7 @@ pub fn root() -> PathBuf {
 }
 
 pub fn load() -> Result<Engine> {
-    let (engine, trouble) = mk_data::load(&root())?;
+    let (engine, trouble) = mk_data::load(&root(), mk_data::env_mode())?;
     trouble.inspect(|t| eprintln!("{t}"));
     Ok(engine)
 }
@@ -78,6 +81,22 @@ fn main() -> Result<()> {
         Some("try") if !rest.is_empty() => {
             let engine = load()?;
             rest.iter().for_each(|k| try_keys(&engine, k));
+            Ok(())
+        }
+        Some("predict") if !rest.is_empty() => {
+            let engine = load()?;
+            // - なら、打鍵を 1 行に 1 つずつ標準入力から読む (評価用)
+            let lines: Vec<String> = if rest == ["-"] { std::io::stdin().lines().collect::<std::io::Result<_>>()? } else { rest.to_vec() };
+            for keys in &lines {
+                let list: Vec<String> = engine.predict(keys.as_bytes(), 0, Default::default(), 18).into_iter().map(|c| c.text).collect();
+                println!("{keys}\t{}", list.join(" "));
+            }
+            Ok(())
+        }
+        Some("spell") if rest.len() == 1 && rest[0].ends_with(".tsv") => eval::spell(&load()?, &rest[0]),
+        Some("spell") if !rest.is_empty() => {
+            let engine = load()?;
+            rest.iter().for_each(|w| println!("{w}\t{}", engine.spellings(w, 9).join(" ")));
             Ok(())
         }
         Some("why") if (1..=2).contains(&rest.len()) => {

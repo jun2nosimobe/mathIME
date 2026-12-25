@@ -1,8 +1,9 @@
 //! 語と語のつなぎ。全体の変換 (decode.rs)・文節の候補 (clause.rs)・内訳の表示 (explain.rs) のどれも、ここでコストを決める。
 
-use crate::engine::{Context, Engine, Fixed, Kind, Word};
-use crate::dict::{bonus, has, Lang, Pair};
+use crate::dict::{has, Connections, Dict, Lang};
+use crate::engine::{Context, Engine, Fixed, Kind, Pairs, Word};
 use crate::near;
+use crate::pos::NUMBER;
 use crate::weights::Weights;
 use crate::words::{Arc, Note, Surface};
 
@@ -73,9 +74,9 @@ pub(crate) struct Step<'a> {
     pub mark: Option<Mark>,
     pub last: Last,
     /// 前の語の品詞ごとの、つながりのコスト。
-    row: &'a [i16],
+    row: Connections<'a>,
     /// この語を安くする、前の語。
-    pub pairs: &'a [Pair],
+    pub pairs: Pairs<'a>,
     /// この語の始まり (打鍵の位置)。
     start: usize,
 }
@@ -104,26 +105,28 @@ impl Step<'_> {
         let dash = if self.mark == Some(Mark::Dash) && tail != Tail::Other { w.dash } else { 0 };
         // 短い語 (nef とは の to) は、日本語の打鍵と重なりやすいので安くしない
         let spaced = if english && before.spaced && arc.end as usize >= self.start + 4 { w.spaced_english } else { 0 };
-        let pair = if self.pairs.is_empty() { 0 } else { -bonus(self.pairs, before.last) };
+        let pair = -self.pairs.bonus(before.last);
         let word = english && arc.end as usize >= self.start + 3;
         let after = Context { rid: arc.rid, english, last, open_n: arc.note == Note::OpenN, word, spaced: false };
-        (Cost { word: arc.cost, link: self.row[before.rid as usize] as i32, rule: glued + dash - spaced, pair }, after)
+        (Cost { word: arc.cost, link: self.row.cost(before.rid), rule: glued + dash - spaced, pair }, after)
     }
 }
 
 impl Engine {
     /// 位置 start から arc の語を足す準備。
     pub(crate) fn step<'a>(&'a self, arc: &'a Arc, start: usize, keys: &[u8], fixed: &[Fixed]) -> Step<'a> {
-        let last = match arc.surface {
-            Surface::System(e) => {
-                let x = &self.dict.trie(Lang::Japanese).entries[e as usize];
-                self.last_of(arc.kind, x.hiragana_only().unwrap_or_else(|| is_hiragana(self.dict.text(x))), arc.id)
-            }
-            _ => self.last_of(arc.kind, is_hiragana(&self.surface(arc, keys, start, fixed)), arc.id),
+        let plain = |dict: &Dict, e: u32| {
+            let x = &dict.trie(Lang::Japanese).entries[e as usize];
+            x.hiragana_only().unwrap_or_else(|| is_hiragana(dict.text(x)))
+        };
+        let last = match (arc.surface, &self.extra) {
+            (Surface::System(e), _) => self.last_of(arc.kind, plain(&self.dict, e), arc.id, arc.rid),
+            (Surface::Extra(e), Some(extra)) => self.last_of(arc.kind, plain(extra, e), arc.id, arc.rid),
+            _ => self.last_of(arc.kind, is_hiragana(&self.surface(arc, keys, start, fixed)), arc.id, arc.rid),
         };
         let pairs = match last {
-            Last::Set(id) if arc.kind == Kind::Japanese && id != 0 && self.weights.pairs => self.dict.pairs(id),
-            _ => &[],
+            Last::Set(id) if arc.kind == Kind::Japanese => self.pairs(id),
+            _ => Pairs::default(),
         };
         Step { arc, mark: mark(arc, keys, start), last, row: self.dict.connections(arc.lid), pairs, start }
     }
@@ -131,7 +134,7 @@ impl Engine {
     /// 語の並びを置いた後の、左側の文。
     pub fn context_after(&self, context: Context, words: &[Word]) -> Context {
         words.iter().fold(context, |c, w| {
-            let last = if let Last::Set(id) = self.last_of(w.kind, is_hiragana(&w.text), w.id) { id } else { c.last };
+            let last = if let Last::Set(id) = self.last_of(w.kind, is_hiragana(&w.text), w.id, w.rid) { id } else { c.last };
             let rid = if w.kind == Kind::Space { c.rid } else { w.rid };
             let spaced = w.kind == Kind::Space && (c.word || c.spaced);
             let word = w.kind == Kind::English && w.end >= w.start + 3;
@@ -139,9 +142,11 @@ impl Engine {
         })
     }
 
-    fn last_of(&self, kind: Kind, hiragana: bool, id: u32) -> Last {
+    fn last_of(&self, kind: Kind, hiragana: bool, id: u32, rid: u16) -> Last {
         let marks = self.dict.marks;
         match kind {
+            // 数としてつなぐ 1 字 (p進) は、文章では $p$ と書かれるので式と同じ
+            Kind::English if rid == NUMBER => Last::Set(marks.tex),
             Kind::Japanese if hiragana => Last::Keep,
             Kind::Japanese if id != 0 && has(self.dict.pairs(id), marks.skip) => Last::Keep,
             Kind::Japanese => Last::Set(id),

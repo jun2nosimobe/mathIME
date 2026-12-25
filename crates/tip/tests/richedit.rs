@@ -88,7 +88,7 @@ impl Server {
         unsafe { windows::Win32::System::RemoteDesktop::ProcessIdToSessionId(std::process::id(), &mut session).unwrap() };
         mathime_tip::SHIFT.store(1001, std::sync::atomic::Ordering::Relaxed);
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/release/mathime.exe");
-        let server = std::process::Command::new(path).arg((session + 1001).to_string()).spawn().unwrap();
+        let server = std::process::Command::new(path).arg((session + 1001).to_string()).env("MK_MODE", "math").spawn().unwrap();
         std::thread::sleep(Duration::from_millis(700));
         Server(server)
     }

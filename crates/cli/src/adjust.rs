@@ -180,3 +180,24 @@ pub fn symbols(words: &mut Words, features: &[Vec<String>], noun: u16, rules: &s
     }
     Ok(added.len())
 }
+
+/// かなの読みから出る数字 (に → 2、いちじ → 1次) に足すコストと、漢数字 1 字 (二・五) から引くコスト。
+/// 元の辞書では 2 が 二 よりずっと安く、助詞の に や 後 が数字になり (カテゴリー5、変数2つ|いて)、二回 も 2回 になっていた。
+/// 数学のモードでは、数字は数字のキーで打つ (評価の文の 55 件すべて) ので、かなからは漢数字を先に出す。数字も候補には残る。
+const DIGIT: i64 = 5000;
+const KANJI_DIGIT: i64 = 2500;
+/// 漢数字の品詞 (名詞,数)。
+const NUMERAL: u16 = 2046;
+
+pub fn digits(best: &mut Words) -> usize {
+    let mut count = 0;
+    for ((_, text, lid, _), cost) in best.iter_mut() {
+        if text.bytes().any(|c| c.is_ascii_digit()) {
+            *cost = (*cost + DIGIT).min(i16::MAX as i64);
+            count += 1;
+        } else if *lid == NUMERAL && text.chars().count() == 1 && "一二三四五六七八九".contains(text.as_str()) {
+            *cost = (*cost - KANJI_DIGIT).max(0);
+        }
+    }
+    count
+}

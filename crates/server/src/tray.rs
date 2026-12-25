@@ -1,7 +1,7 @@
 //! タスクトレイのアイコンと、単語を追加する窓。
 
 use crate::shared::Shared;
-use mk_core::romaji;
+use mk_core::{romaji, Mode};
 use mk_data::add::{add, Added};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -25,6 +25,7 @@ const ADD: usize = 1;
 const LIST: usize = 2;
 const FOLDER: usize = 3;
 const SETTINGS: usize = 4;
+const MODE: usize = 5;
 
 // 窓の中の部品の番号。IDOK (1) は「足す」、IDCANCEL (2) は「閉じる」
 const TEXT: i32 = 10;
@@ -126,12 +127,12 @@ unsafe fn icon(tray: HWND, what: windows::Win32::UI::Shell::NOTIFY_ICON_MESSAGE)
         uID: 1,
         uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
         uCallbackMessage: TRAY,
-        hIcon: mk_icon::glyph("数").unwrap_or_default(),
+        hIcon: mk_icon::glyph(state(|s| mark(s.shared.mode()))).unwrap_or_default(),
         ..Default::default()
     };
     let tip = state(|s| match s.shared.error() {
         Some(error) => format!("mathIME: {error}"),
-        None => format!("mathIME (自分の語 {})", s.shared.words()),
+        None => format!("mathIME {}のモード (自分の語 {})", s.shared.mode().name(), s.shared.words()),
     });
     // 最後の 1 文字は、終わりの印のために空けておく
     for (to, from) in data.szTip.iter_mut().take(127).zip(tip.encode_utf16()) {
@@ -139,6 +140,14 @@ unsafe fn icon(tray: HWND, what: windows::Win32::UI::Shell::NOTIFY_ICON_MESSAGE)
     }
     let _ = Shell_NotifyIconW(what, &data);
     let _ = DestroyIcon(data.hIcon);
+}
+
+/// トレイのアイコンの字。
+fn mark(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Math => "数",
+        Mode::Daily => "日",
+    }
 }
 
 unsafe extern "system" fn on_tray(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -157,6 +166,9 @@ unsafe extern "system" fn on_tray(window: HWND, message: u32, w: WPARAM, l: LPAR
 
 unsafe fn menu(window: HWND) {
     let Ok(menu) = CreatePopupMenu() else { return };
+    let daily = state(|s| s.shared.mode()) == Mode::Daily;
+    let _ = AppendMenuW(menu, MF_STRING | if daily { MF_CHECKED } else { MF_UNCHECKED }, MODE, w!("日常のモード(&D)"));
+    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
     for (id, text) in [(ADD, w!("単語を追加(&A)...")), (LIST, w!("自分の単語を開く(&W)")), (SETTINGS, w!("設定(&S)...")), (FOLDER, w!("辞書と設定のフォルダを開く(&F)"))] {
         let _ = AppendMenuW(menu, MF_STRING, id, text);
     }
@@ -172,6 +184,7 @@ unsafe fn menu(window: HWND) {
 unsafe fn command(id: usize) {
     let root = state(|s| s.shared.root().to_path_buf());
     match id {
+        MODE => state(|s| s.shared.set_mode(s.shared.mode().other())),
         ADD => open(),
         LIST => {
             let path = mk_data::words_path(&root);
@@ -353,7 +366,7 @@ unsafe fn submit(dialog: HWND, cost: Option<i32>) {
     write(dialog, RESULT, "確かめています…");
     let _ = windows::Win32::Graphics::Gdi::UpdateWindow(GetDlgItem(Some(dialog), RESULT).unwrap_or_default());
     // 使っているものは触らず、新しく読んだものに足す。うまくいけば、見張りが入れ替える
-    let result = mk_data::load(shared.root()).map_err(Into::into).and_then(|(mut engine, _)| add(&mut engine, &reading, &text, cost));
+    let result = mk_data::load(shared.root(), Mode::Math).map_err(Into::into).and_then(|(mut engine, _)| add(&mut engine, &reading, &text, cost));
     let lines = |head: String, changes: &[String]| changes.iter().fold(head, |all, c| all + "\n" + c);
     let (message, forced) = match result {
         Ok(Added::Needless) => (format!("「{reading}」は、足さなくても「{text}」になります。"), None),

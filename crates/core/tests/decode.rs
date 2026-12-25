@@ -236,3 +236,20 @@ fn readings_can_be_written_in_romaji_or_kana() {
     assert_eq!(reading("圏"), None);
     assert_eq!(reading("xq"), None);
 }
+
+/// 日常のモードでは、数学だけの規則を使わない。`$` と `\` はただの記号で、. , [ ] / は 。、「」・ になる。
+#[test]
+fn daily_mode_skips_the_math_rules() {
+    let mut e = engine();
+    e.half_width = mk_core::symbols::DAILY_HALF_WIDTH.into();
+    e.math = None;
+    assert_eq!(e.mode(), mk_core::Mode::Daily);
+    let convert = |k: &str| texts(&e.decode(k.as_bytes(), Context::default(), &[], true));
+    assert_eq!(convert("$x$nokenn"), "$|x|$|の|圏");
+    assert_eq!(convert("kenn.[kenn]/kenn,"), "圏|。|「|圏|」|・|圏|、");
+    assert!(e.decode(b"\\frac{a}{b}", Context::default(), &[], true).iter().all(|w| w.kind != Kind::Tex));
+    // 数学のモードでは、今までどおり
+    let math = engine();
+    assert_eq!(texts(&math.decode(b"$x$nokenn", Context::default(), &[], true)), "$x$|の|圏");
+    assert_eq!(texts(&math.decode(b"\\frac{a}{b}", Context::default(), &[], true)), "\\frac{a}{b}");
+}

@@ -10,7 +10,8 @@
           tokens.tsv と notes/*.tsv の文で、並びが一致した所を置き換える。前にある語と同じ表記の語は、元の語をそのまま残す
           文書 (種類:番号 を空白で区切る。例 pdf:99 txt:146) を書くと、その文書の文だけを置き換える。規則は上の行から順に試す
     辞書  消す語の表記                        (空)
-          mydict.db からその表記の語を消す
+          mydict.db からその表記の語を消す。日常の辞書の元 (mozc_oss/*.txt) は Mozc の元の辞書のまま触らない
+          (ふつうの人名が Mozc のコストで入っているだけで、ノートから来たものではない)
     出典  正規表現                            置き換える名前 ({n} は通し番号)
           cases_raw.tsv の出典の列で、ファイル名が正規表現に合うものを置き換える
 
@@ -88,10 +89,28 @@ def sources(patterns):
     return change
 
 
+def mozc_words(texts):
+    """texts のうち、Mozc の元の辞書の語の表記に含まれるもの"""
+    found = set()
+    for path in sorted((SRC / "mozc_oss").glob("dictionary*.txt")):
+        for line in open(path, encoding="utf-8"):
+            text = line.rstrip("\n").split("\t")[-1]
+            found |= {t for t in texts - found if t in text}
+    return found
+
+
+def from_mozc(path):
+    """Mozc の元の辞書だけから作るファイル (日常の辞書と、その元)"""
+    path = Path(path)
+    return path.name == "daily.dict" or "mozc_oss" in path.parts
+
+
 def check(table, files):
-    """規則に出てくる個人情報の表記が、files に残っていないかを見る。残っていれば 1 で終わる"""
+    """規則に出てくる個人情報の表記が、files に残っていないかを見る。残っていれば 1 で終わる。
+    日常の辞書とその元では、Mozc の元の辞書にある語は見逃す (Mozc の人名がそのまま入っているだけ)"""
     texts = {b.replace(" ", "") for k, b, _, docs in table if k in ("語", "辞書") and not docs}
-    bad = [(f, t) for f in files for t in texts if t.encode("utf-8") in Path(f).read_bytes()]
+    public = mozc_words(texts) if any(from_mozc(f) for f in files) else set()
+    bad = [(f, t) for f in files for t in texts - (public if from_mozc(f) else set()) if t.encode("utf-8") in Path(f).read_bytes()]
     for f, t in bad:
         print(f"{f}: 個人情報が残っている ({len(t)} 文字の語)")
     sys.exit(1 if bad else 0)

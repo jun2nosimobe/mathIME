@@ -2,7 +2,7 @@
 use mk_core::{Key, Session};
 use std::time::Instant;
 fn main() {
-    let engine = mk_data::load(&mk_data::root()).unwrap().0;
+    let engine = mk_data::load(&mk_data::root(), mk_data::env_mode()).unwrap().0;
     let mode = std::env::args().nth(1).unwrap_or_default();
     if mode == "long" {
         for (unit, max) in [("overtime", 12), ("overtimework", 10), ("kansuu", 60), ("nn", 150), ("n", 300), ("a", 300), ("$", 300), ("\\{", 100), ("$x$no", 60), ("well-defined-", 20), ("kanrenkeinoatai", 30), ("thequickbrownfox", 15)] {

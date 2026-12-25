@@ -1,4 +1,6 @@
 //! 変換の係数。調整する値は、すべてここに置く。
+//!
+//! `Weights` は日常と数学のどちらのモードでも使う係数、`MathWeights` は数学のモードだけの規則 (math.rs) の係数。
 
 /// 道を選ぶときの係数。英語の値は、日本語の辞書と同じ尺度 (−500·ln p) にそろえてある。
 #[derive(Clone, Debug)]
@@ -38,26 +40,12 @@ pub struct Weights {
     pub slack: i32,
     /// 日本語として読み直すとき、英字 1 文字ごとに足すコスト。
     pub avoid: i32,
-    /// 数だけの式 ($2$) を、数としてつなぐコスト。
-    pub digits: i32,
-    /// 小文字の式 ($n+1$) を、数としてつなぐコスト。
-    pub letters: i32,
-    /// 1 字だけの英字 (psinn の p) を、数としてつなぐのに足すコスト (p進、n個)。
-    pub letter: i32,
     /// かなの後の `-` を、前の語の伸ばし棒と読むコスト (どーびるーと)。
     pub long: i32,
     /// 日本語の語の後の `-` を、ハイフンと読むのに足すコスト。
     pub dash: i32,
-    /// 記号の隣の 1 字だけの母音を、式の文字と読むコスト (a=b)。
-    pub variable: i32,
-    /// 修飾付きの語を、付けずに打ったもの (kunneth) のコスト。
-    pub accented: i32,
-    /// 閉じていない `$` を、ただの記号と読むコスト。
-    pub open_math: i32,
-    /// 次の 3 つは、規則を使うか。切るのは、効き目を測るとき (mk rules) だけ。
+    /// 語の組を使うか。切るのは、効き目を測るとき (mk rules) だけ。
     pub pairs: bool,
-    pub lone_n: bool,
-    pub particles: bool,
 }
 
 impl Default for Weights {
@@ -81,17 +69,35 @@ impl Default for Weights {
             beam: 40,
             slack: 7000,
             avoid: 5000,
-            digits: -1000,
-            letters: 0,
-            letter: -1000,
             long: 1500,
             dash: 5000,
-            variable: 0,
-            accented: 5000,
-            open_math: 3000,
             pairs: true,
-            lone_n: true,
-            particles: true,
         }
+    }
+}
+
+/// 数学のモードだけの規則 (math.rs) の係数。
+#[derive(Clone, Debug)]
+pub struct MathWeights {
+    /// 数だけの式 ($2$) を、数としてつなぐコスト。
+    pub digits: i32,
+    /// 小文字の式 ($n+1$) を、数としてつなぐコスト。
+    pub letters: i32,
+    /// 1 字だけの英字 (psinn の p) を、数としてつなぐのに足すコスト (p進、n個)。
+    pub letter: i32,
+    /// 記号の隣の 1 字だけの母音を、式の文字と読むコスト (a=b)。
+    pub variable: i32,
+    /// 修飾付きの語を、付けずに打ったもの (kunneth) のコスト。
+    pub accented: i32,
+    /// 閉じていない `$` を、ただの記号と読むコスト。
+    pub open_math: i32,
+    /// 次の 2 つは、規則を使うか。切るのは、効き目を測るとき (mk rules) だけ。
+    pub lone_n: bool,
+    pub particles: bool,
+}
+
+impl Default for MathWeights {
+    fn default() -> Self {
+        MathWeights { digits: -1000, letters: 0, letter: -1000, variable: 0, accented: 5000, open_math: 3000, lone_n: true, particles: true }
     }
 }

@@ -70,6 +70,11 @@ impl Accents {
         }
     }
 
+    /// 打つ形のすべて。
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.forms.keys().map(String::as_str)
+    }
+
     /// 打った英字の、修飾を付けた形。ハイフンでつないだ語は、部分ごとに見る。大文字で始めたものは、大文字で始める。
     pub fn forms(&self, typed: &str) -> Vec<String> {
         let find = |part: &str| -> Vec<String> {

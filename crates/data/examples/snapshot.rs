@@ -58,7 +58,7 @@ fn random_keys() -> Vec<Vec<Key>> {
 fn main() {
     let path = std::env::args().nth(1).expect("出力するファイル");
     let root = mk_data::root();
-    let engine = mk_data::load(&root).unwrap().0;
+    let engine = mk_data::load(&root, mk_data::env_mode()).unwrap().0;
     let mut sentences: Vec<String> = Vec::new();
     for (file, column) in [("cases.tsv", 2), ("cases_unseen.tsv", 2), ("regress.tsv", 0)] {
         let text = std::fs::read_to_string(root.join("tests").join(file)).unwrap();

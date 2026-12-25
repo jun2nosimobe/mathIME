@@ -9,6 +9,11 @@ pub const SYMBOL: u16 = 2644;
 /// 接頭詞,名詞接続。名詞に付く接頭詞 (余・零) として足す語。
 pub const HEAD: u16 = 2600;
 
+/// 辞書の語に無くても、変換がつながりを見る品詞 (0 は文頭)。
+pub(crate) fn named() -> impl Iterator<Item = u16> {
+    [0, NOUN, NUMBER, SYMBOL, HEAD].into_iter().chain((b'!'..=b'~').map(|c| crate::symbols::symbol_id(c).0))
+}
+
 /// 文節の区切り方の種類。品詞の番号ごとに 1 つ、辞書に入れておく (clause.rs が使う)。
 pub mod class {
     /// 内容語。この語の前で文節を切る。

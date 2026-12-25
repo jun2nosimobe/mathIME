@@ -28,6 +28,9 @@ TEX_SKIP = {f"{c}{x}" for c, xs in [("blue", "ABCDE"), ("gold", "ABCDE"), ("gray
             for x in xs} | {"kaBlue", "kaGreen", "DOTSB", "DOTSI", "DOTSX", "TextOrMath", "trivlist", "endtrivlist", "errmessage",
                             "ignorespaces", "expandafter", "noexpand", "everymath", "tmspace", "imunit", "opluss", "otimess",
                             "minuss", "pluss", "timess", "minuso", "dydxn"}
+# 修飾の付いた人名が、要旨の TeX の書き方 (H\"{o}lder) で割れた切れ端。人名は settings/accents.tsv にある
+FRAGMENTS = set("Carath odory Erd Fej llmer chet redi rding teaux ttsche bner jek lder rmander hler nig Lindel Lov bius ller "
+                "Nystr ojasiewicz cker Poincar lya nyi Schr dinger Sierpi Szeg Szemer Teichm Tur vorono zout andr Ces Cram ech".lower().split())
 BLOCK = {"fuck", "fucking", "fucked", "shit", "bitch", "dick", "pussy", "cock", "porn", "sex", "sexy", "nigga",
          "nigger", "whore", "slut", "cunt", "asshole", "bullshit", "damn", "penis", "vagina", "boobs"}
 
@@ -81,7 +84,7 @@ def surface(key):
 
 words = {}
 for key, c in total.items():
-    if key in BLOCK or (len(key) < 2 and key not in ("a", "i")) or c < (SHORT if len(key) == 2 else MIN_COUNT):
+    if key in BLOCK or key in FRAGMENTS or (len(key) < 2 and key not in ("a", "i")) or c < (SHORT if len(key) == 2 else MIN_COUNT):
         continue
     w = surface(key)
     if papers[key] < 2 and key not in common and (re.search("[a-z][A-Z]", w) or (len(w) > 1 and w.rstrip("s").isupper())):

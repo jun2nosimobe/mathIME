@@ -34,6 +34,7 @@ fn derived_texts_round_trip() {
         classes: vec![CONTENT; IDS],
         matrix: vec![0; IDS * IDS],
         pairs: vec![("今日".into(), "テンソル".into(), 500), ("テンソル".into(), "コーヒー".into(), 700)],
+        phrases: vec![SourceEntry { reading: "きょうへんかんしゅ".into(), text: "共変関手".into(), cost: 4000, lid: 0, rid: 0 }],
     };
     let dict = Dict::from_bytes(&source.build().unwrap()).unwrap();
     let trie = dict.trie(Lang::Japanese);
@@ -52,6 +53,10 @@ fn derived_texts_round_trip() {
     assert_eq!(mk_core::dict::bonus(dict.pairs(id("テンソル")), id("今日")), 500);
     assert_eq!(mk_core::dict::bonus(dict.pairs(id("コーヒー")), id("テンソル")), 700);
     assert_eq!(dict.text(&dict.trie(Lang::English).entries[0]), "tensor");
+    let phrases = dict.trie(Lang::Phrase);
+    assert_eq!(phrases.entries.len(), 1);
+    assert!(reaches(&phrases, &mk_core::kana::encode("きょうへんかんしゅ").unwrap(), 0));
+    assert_eq!((dict.text(&phrases.entries[0]), phrases.entries[0].cost), ("共変関手", 4000));
 }
 
 /// 作り直した基本の辞書で、表記を持たないすべての語が、作った表記の読みから元の語に戻る。

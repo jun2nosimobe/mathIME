@@ -35,6 +35,8 @@ pub enum Event {
     Before(String),
     /// 下線付きの文字の画面上の位置。候補の窓を出すのに使う。
     Caret(Rect),
+    /// 数学と日常のモードを替える。打っている途中なら、DLL が先に Finish を送る。
+    Mode,
     /// 知らない知らせ (exe より新しい DLL から)。つないだまま、無視する。
     Unknown,
 }
@@ -69,6 +71,8 @@ pub struct Reply {
     pub candidates: bool,
     /// 受け取るキーが前と変わったとき。
     pub keys: Option<Keys>,
+    /// 今のモードが日常か。古い exe からは None。
+    pub daily: Option<bool>,
 }
 
 /// DLL が受け取るキーの名前。文字のキーは、書いていなくても受け取る。
@@ -78,6 +82,8 @@ pub struct Keys {
     pub toggle: Vec<String>,
     pub on: Vec<String>,
     pub off: Vec<String>,
+    /// 数学と日常のモードを替える。
+    pub mode: Vec<String>,
     /// 打っている間に受け取るもの。
     pub composing: Vec<String>,
     /// 打っていないときにも受け取るもの。
@@ -88,7 +94,7 @@ impl Default for Keys {
     /// exe とつながるまでに使う。
     fn default() -> Keys {
         let one = |name: &str| vec![name.to_string()];
-        Keys { toggle: one("半角/全角"), on: one("ImeOn"), off: one("ImeOff"), composing: Vec::new(), idle: Vec::new() }
+        Keys { toggle: one("半角/全角"), on: one("ImeOn"), off: one("ImeOff"), mode: Vec::new(), composing: Vec::new(), idle: Vec::new() }
     }
 }
 

@@ -118,6 +118,7 @@ fn kind(event: &Event) -> &'static str {
         Event::Reset => "忘れる",
         Event::Before(_) => "前の文",
         Event::Caret(_) => "位置",
+        Event::Mode => "モード",
         Event::Unknown => "知らない知らせ",
     }
 }

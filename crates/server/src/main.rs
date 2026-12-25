@@ -14,7 +14,7 @@ mod tray;
 mod watchdog;
 
 use keys::Keymap;
-use mk_core::{Engine, Key, Session};
+use mk_core::{Engine, Key, Mode, Session};
 use mk_proto::{Event, Piece, Reply, Request};
 use shared::Shared;
 use std::sync::Arc;
@@ -43,7 +43,25 @@ impl Client {
         Client { engine: None, used: 0, keymap: None, shared, session: Session::default(), popup, showing: false }
     }
 
+    /// 返事には、いつも今のモードを入れる (DLL がタスクバーの字を合わせる)。
     fn answer(&mut self, request: Request) -> Reply {
+        let mut reply = self.respond(request);
+        reply.daily = Some(self.shared.mode() == Mode::Daily);
+        reply
+    }
+
+    fn respond(&mut self, request: Request) -> Reply {
+        if let Event::Mode = request.event {
+            // 打っている途中なら、DLL が先に確定している。辞書が替わるので、覚えている語も忘れる
+            self.shared.set_mode(self.shared.mode().other());
+            self.engine = None;
+            self.session = Session::default();
+            if self.showing {
+                self.popup.hide();
+                self.showing = false;
+            }
+            return Reply { handled: true, ..Reply::default() };
+        }
         if let Event::Caret(rect) = request.event {
             if self.showing {
                 self.popup.place(rect);
@@ -78,7 +96,7 @@ impl Client {
                 self.session.read_before(&engine, &text);
                 mk_core::Output::default()
             }
-            Event::Caret(_) | Event::Unknown => unreachable!(),
+            Event::Caret(_) | Event::Unknown | Event::Mode => unreachable!(),
         };
         let preview = self.session.preview(&engine, PREVIEW);
         self.engine = self.session.is_composing().then_some(engine);
@@ -94,7 +112,7 @@ impl Client {
         }
         self.showing = candidates;
         let preedit = out.preedit.into_iter().map(|p| Piece { text: p.text, focus: p.focus }).collect();
-        Reply { handled: out.handled, commit: out.commit, preedit, candidates, keys }
+        Reply { handled: out.handled, commit: out.commit, preedit, candidates, keys, daily: None }
     }
 }
 

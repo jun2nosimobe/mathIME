@@ -123,6 +123,17 @@ pub fn reading(text: &str) -> Option<String> {
     Some(kana::hiragana(&kana))
 }
 
+/// 打ちかけのローマ字 pending を打ち続けると、ちょうどかな kana (1〜2 文字、っ が付けば 3 文字) になりうるか。kk は っ と次の子音。
+pub fn may_begin(pending: &[u8], kana: &[u8]) -> bool {
+    let tsu = kana::code('っ');
+    if let ([a, b, ..], [first, rest @ ..]) = (pending, kana) {
+        if a == b && *a != b'n' && Some(*first) == tsu {
+            return may_begin(&pending[1..], rest);
+        }
+    }
+    table().iter().any(|(k, (v, _))| k.starts_with(pending) && v.as_slice() == kana)
+}
+
 /// 打ちかけのローマ字 (k、sh、n …) か。
 pub fn is_pending(rest: &[u8]) -> bool {
     !rest.is_empty() && rest.len() < MAX_KEYS && table().keys().any(|k| k.len() > rest.len() && k.starts_with(rest))

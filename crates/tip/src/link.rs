@@ -11,7 +11,7 @@ use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, E_ACCESSDENIED, 
 use windows::Win32::Security::{GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenIntegrityLevel, TOKEN_MANDATORY_LABEL, TOKEN_QUERY};
 use windows::Win32::Storage::FileSystem::{CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE, OPEN_EXISTING, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT};
 use windows::Win32::System::Pipes::{GetNamedPipeServerProcessId, GetNamedPipeServerSessionId};
-use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemServices::{SECURITY_MANDATORY_HIGH_RID, SECURITY_MANDATORY_MEDIUM_RID};
 use windows::Win32::System::Threading::*;
@@ -299,6 +299,14 @@ fn launch() -> Result<()> {
         }
         result
     }
+}
+
+/// exe が覚えている今のモードが日常か (HKCU\Software\mathIME の Mode)。読めなければ None (権限の低いアプリなど)。
+pub fn saved_daily() -> Option<bool> {
+    let mut text = [0u16; 16];
+    let mut size = (text.len() * 2) as u32;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\mathIME"), w!("Mode"), RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)).ok().ok()? };
+    Some(String::from_utf16_lossy(&text).trim_end_matches('\0') == "daily")
 }
 
 #[cfg(test)]

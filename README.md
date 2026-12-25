@@ -20,8 +20,8 @@ Windows 10 / 11 の 64 ビットのアプリで使える。使い方は [docs/�
 
 設計は [docs/DESIGN.md](docs/DESIGN.md)。今は段階 2 の試作 (TSF で打てる形) まで。
 
-基本の辞書 (`data/base.dict`) を作る元のデータ (`data/src`) は、このリポジトリに入っていない。
-ビルドして試すときは、Releases の zip の中の `data/base.dict` をこのフォルダの `data/` に置く。
+基本の辞書 (数学 `data/base.dict`、日常 `data/daily.dict`) を作る元のデータ (`data/src`) は、このリポジトリに入っていない。
+ビルドして試すときは、Releases の zip の中の `data/base.dict` と `data/daily.dict` をこのフォルダの `data/` に置く。
 
 | 場所 | 中身 |
 | --- | --- |
@@ -35,14 +35,15 @@ Windows 10 / 11 の 64 ビットのアプリで使える。使い方は [docs/�
 | `tests/cases.tsv` | 評価の文 707。公開版には無い (`tests/README.md`) |
 | `tests/cases_unseen.tsv` | 係数を選ぶのに使っていない文 約 5,900。読みは自動で付けたまま |
 | `tests/cases_short.tsv` | 同じ文を普段の打ち方 (si、ti、tu、hu、sha、tya、ji) の打鍵にしたもの。`tools/short_spelling.py` で作る |
+| `tests/cases_daily.tsv` | ふだんの文と語 897。Mozc の回帰テストと評価の文、手で集めた人名・地名・難しい語・慣用句から `mk make-cases` で作った。日常のモードで測る (`MK_MODE=daily`) |
 | `settings/notation.tsv` | 表記の好み (全て・取る・よい)。自分のノートから作った。変えたら辞書を作り直す |
 | `settings/demote.tsv` | 出したくない語。変えたら辞書を作り直す |
-| `settings/nouns.tsv` | 辞書に接尾としてしか無い語を、単独の名詞としても足す (値・体) |
-| `settings/terms.tsv` | 割れていた数学の語と、頭に付く字 (余・零・正)。`mk add-list` で決めたコスト付き。変えたら辞書を作り直す |
-| `settings/english.tsv` | 英語の辞書に無い数学の英単語。変えたら辞書を作り直す |
+| `settings/nouns.tsv` | どちらのモードでも足す名詞 (1 字だけの え)。変えたら辞書を作り直す |
+| `settings/math/terms.tsv` | 数学のモードだけで足す語。割れていた数学の語、頭に付く字 (余・零・正)、接尾としてしか無い語 (値・体)。`mk add-list` で決めたコスト付き。変えたら辞書を作り直す |
+| `settings/math/english.tsv` | 数学のモードだけで足す、英語の辞書に無い数学の英単語。変えたら辞書を作り直す |
 | `settings/pairs.tsv` | 手で書いた語の組 (雨 → 降る、傘 → 差す)。数学の文章からは数えられない、ふだんの文の組。変えたら辞書を作り直す |
 | `settings/symbols.tsv` | 記号の候補 (あるふぁ → α、やじるし → →、どうち → ⇔)。同じ読みの名詞のすぐ後ろに並ぶ。3 列目の下げ幅で後ろに回せる。変えたら辞書を作り直す |
-| `settings/accents.tsv` | 修飾の付いた文字を含む語 (étale、Čech)。付けずに打つと候補に出る。保存すると効く |
+| `settings/accents.tsv` | 修飾の付いた文字を含む語 (étale、Čech)。付けずに打つと候補に出る (数学のモードだけ)。保存すると効く |
 | `settings/keys.tsv` | キーの割り当て。保存すると効く |
 | `settings/habits.tsv` | つづりの癖。使わないつづりに足すコスト |
 | `tools/runs.py` | 数学の文章の複合語を数えて `data/src/runs.tsv` を作る (`mk missing` に渡す) |
@@ -60,6 +61,7 @@ cargo test --release
 # 英語の辞書を作る (arXiv の要旨と SCOWL から。TeX の命令の表は ime_eng の eng_dict.db から写す)
 python -I tools/english_words.py data/src/arxiv_abstracts.jsonl data/src/scowl data/src/eng_dict.db data/src/eng_words.db
 # 基本の辞書を作る (日本語は learn_math_japanese の v2/build.py --all の出力から。約 3 秒)
+# 日常の辞書の元: google/mozc の src/data/dictionary_oss/dictionary0*.txt を data/src/mozc_oss/ に置く (無ければ数学の元で代える)
 target/release/mk build-dict data/src/mydict.db data/src/matrix.dat data/src/id.def data/src/eng_words.db
 
 target/release/mk eval            # 精度と、直した例 (-v で外れた文)
@@ -70,6 +72,9 @@ cargo run --release -p mk-data --example snapshot -- 出力.txt   # 変換・候
 cargo run --release -p mk-data --example stress           # 本物の辞書で、でたらめなキーを 60 秒流す
 cargo run --release -p mk-data --example stress -- long   # 長くつながった打鍵の時間
 target/release/mk try dgkennnoteigi
+target/release/mk predict kohomo daisuu   # Tab の予測の候補
+target/release/mk spell grothendik        # つづりを直した形。見本で測るときは mk spell tests/spell.tsv
+python -X utf8 tools/predict_eval.py tests/cases.tsv target/release/mk.exe   # 予測の評価 (答えの順位と、数学の文章に出ない語の割合)
 target/release/mk why x=aniyori x=aにより   # なぜその変換になるか。出てほしい文との差を、語ごとのコストで出す
 target/release/mk rules                    # 規則を 1 つずつ切って、評価の文がどれだけ変わるかを測る (名前を付けると、変わる文も出す)
 target/release/mk type "kansuunoatai "   # 1 キーごとの見え方 (空白は変換)
@@ -83,7 +88,13 @@ target/release/mk add-list 読みと表記.tsv
 # 数学の文章で数え直す (文章を変えたとき。1 行目は WSL の learn_math_japanese の中で)
 .venv/bin/python …/tools/corpus_tokens.py …/data/src/tokens.tsv
 python -X utf8 tools/scrub_private.py   # 氏名などを置き換える (規則は data/src/private.tsv。git に入れない)
-python -I tools/word_counts.py data/src/tokens.tsv data/src data/src/notes/*.tsv   # ノートの語は tools/note_tokens.py で作る
+# ノートの語: WSL で tools/note_sentences.py (自分のノートは data/src/own_notes.txt) → tools/note_tokens.py → data/src/notes/tokens.tsv
+python -I tools/word_counts.py data/src/tokens.tsv data/src data/src/notes/*.tsv
+python -I tools/phrases.py data/src/tokens.tsv data/src/phrases.tsv data/src/notes/*.tsv   # Tab の予測の句 (共変関手)
+# Wikipedia の語・組・句 (data/wiki.dict、CC BY-SA 4.0): tools/wiki_sentences.py の list → fetch → text、WSL の tools/note_tokens.py → data/wiki/tokens.tsv、
+#   tools/wiki_cases.py (評価用の記事を外す。評価は MK_CASES=data/src/cases_wiki.tsv mk eval)、もう一度 word_counts.py と phrases.py、mk build-dict
+# 予測に出さない語は data/src/drop_phrases.txt に足して、phrases.py と mk build-dict
+# ノートにだけ出る句の候補は data/src/note_phrases.tsv に出る。1 列目に ○ (入れる) か × を付けて、もう一度 phrases.py
 python -X utf8 tools/runs.py
 ```
 

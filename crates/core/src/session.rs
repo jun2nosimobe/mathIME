@@ -30,6 +30,8 @@ pub enum Key {
     Cycle,
     /// 全体を、打ったままの英字で確定する (Shift+無変換)。
     CommitRaw,
+    /// 最後の語を、それで始まる長い語に予測する (Tab)。数学のモードだけで、日常のモードでは Other と同じ。
+    Predict,
     /// ここに無いキー (Ctrl+S、Home など)。確定してからアプリに渡す。
     Other,
 }
@@ -62,6 +64,9 @@ pub struct Preview {
     /// 打ったままの英字。見えている形と同じなら空。
     pub raw: String,
 }
+
+/// 予測の候補の数。
+const PREDICTIONS: usize = 18;
 
 /// 打ち始めの、この打鍵数までは窓を出さない。1 打鍵ごとに読みが変わって、出たり消えたりするため。
 const QUIET: usize = 3;
@@ -143,6 +148,8 @@ pub struct Session {
     round: Option<Round>,
     /// 確定した語と、その後ろの左側の文。カーソルが戻ってきたとき、前の文がこれと合えば使う。
     written: Vec<(String, Context)>,
+    /// 変換中の最後の文節が、予測の候補 (Tab)。Backspace で予測の前に戻す。
+    predicting: bool,
 }
 
 /// 覚えておく確定した語の数。
@@ -194,6 +201,7 @@ impl Session {
 
     /// キーを 1 つ受け取る。どのキーで何をするかの表。
     pub fn press(&mut self, engine: &Engine, key: Key) -> Output {
+        let key = if key == Key::Predict && engine.math.is_none() { Key::Other } else { key };
         if !self.is_composing() && !matches!(key, Key::Char(_)) {
             // 空白・改行・移動で、左側の文のつながりは分からなくなる
             self.context = Context::default();
@@ -214,6 +222,8 @@ impl Session {
                 self.context = Context::default();
                 return Output { commit, ..Output::default() };
             }
+            Key::Predict if converting => self.step(1),
+            Key::Predict => self.predict(engine),
             Key::Space if converting => self.step(1),
             Key::Space if self.inside_tex() => self.type_key(engine, b' '),
             Key::Space if self.words.last().is_some_and(|w| w.kind == Kind::Pending) => {
@@ -343,14 +353,18 @@ impl Session {
 
     /// Esc。変換中なら変換をやめ、そうでなければ打ちかけを捨てる。
     fn cancel(&mut self) {
+        self.predicting = false;
         if self.converting.take().is_none() {
             self.clear();
         }
     }
 
-    /// Backspace。変換中なら変換をやめるだけ、そうでなければ最後の 1 文字を消す。
+    /// Backspace。予測中なら予測の前に戻し、変換中なら変換をやめるだけ、そうでなければ最後の 1 文字を消す。
     fn delete_back(&mut self, engine: &Engine) {
-        if self.converting.is_some() {
+        if self.predicting {
+            self.converting = None;
+            self.predicting = false;
+        } else if self.converting.is_some() {
             self.leave_conversion();
         } else {
             self.backspace(engine);
@@ -380,6 +394,7 @@ impl Session {
         let steps = boundaries(&self.keys, start);
         let new = if longer { steps.iter().copied().find(|&b| b > end) } else { steps.iter().copied().rev().find(|&b| b < end && b > start) };
         let Some(new) = new else { return };
+        self.predicting = false;
         let mut c = self.converting.take().unwrap();
         c.segments.truncate(c.focus);
         let left: Vec<Word> = c.segments.iter().flat_map(|s| s.words.clone()).collect();
@@ -440,6 +455,44 @@ impl Session {
         self.round = Some(round);
     }
 
+    /// Tab。最後の文節 (後ろに打ちかけのローマ字があれば、それも含めて) で始まる長い語を、候補にして選ぶ。
+    /// 出なければ、文節の中の後ろの語から試す。どこからも出なければ何もしない。
+    fn predict(&mut self, engine: &Engine) {
+        let segments = self.segments(engine, &self.words);
+        let Some(last) = segments.last() else { return };
+        let pending = last.words.iter().all(|w| w.kind == Kind::Pending);
+        let mut starts: Vec<usize> = Vec::new();
+        if pending && segments.len() > 1 {
+            starts.push(segments[segments.len() - 2].start);
+        }
+        starts.extend(last.words.iter().map(|w| w.start));
+        // つづりを間違えた英単語は途中で切れていることがあるので、最後に続く英字の中の、近い語のある最初の切れ目から
+        let tail = self.keys.iter().rposition(|c| !c.is_ascii_alphabetic()).map_or(0, |i| i + 1);
+        let near = |s: &usize| *s >= tail && !engine.predict_spelled(&self.keys[*s..]).is_empty();
+        let tails = || self.words.iter().map(|w| w.start);
+        if let Some(start) = tails().find(|s| engine.misspelled(&self.keys[*s..]) && near(s)) {
+            starts.insert(0, start);
+        }
+        // ローマ字としても読めるつづり (gausian) は、ほかの予測が何も無いときだけ
+        if starts.iter().all(|&s| engine.predict(&self.keys, s, Context::default(), 1).is_empty()) {
+            starts.extend(tails().find(near));
+        }
+        for start in starts {
+            let before: Vec<Word> = self.words.iter().filter(|w| w.end <= start).cloned().collect();
+            let list = engine.predict(&self.keys, start, engine.context_after(self.context, &before), PREDICTIONS);
+            if list.is_empty() {
+                continue;
+            }
+            let mut segments = self.segments(engine, &before);
+            let mut s = Segment { start, end: self.keys.len(), words: Vec::new(), list, at: 0, chosen: true };
+            choose(&mut s, 0);
+            segments.push(s);
+            self.converting = Some(Conversion { focus: segments.len() - 1, segments });
+            self.predicting = true;
+            return;
+        }
+    }
+
     // ---- 変換と、変換中の状態 ----
 
     /// 今の打鍵の変換の頼み。見えている語のうち、最後の文節より前はなるべく変えない。
@@ -480,6 +533,7 @@ impl Session {
 
     /// 変換をやめて打つのに戻る。手で選んだ文節は、そのまま動かさない。
     fn leave_conversion(&mut self) {
+        self.predicting = false;
         let Some(c) = self.converting.take() else { return };
         self.fixed = c.segments.iter().filter(|s| s.chosen).flat_map(|s| s.words.clone()).collect();
         self.words = c.into_words();
@@ -517,7 +571,7 @@ impl Session {
         // 「関数ん」の ん は、次に母音が来れば な行 になる打ちかけ。圏 のように語の一部なら、打ちかけとは見ない
         let last = self.words.last()?;
         // 修飾付きの形がある英語 (etale) なら、それを選べるように
-        if last.kind == Kind::English && !engine.accents.forms(&last.text).is_empty() {
+        if last.kind == Kind::English && !engine.accents().forms(&last.text).is_empty() {
             let segments = self.segments(engine, &self.words);
             let mut c = Conversion { focus: segments.len() - 1, segments };
             let (left, s) = c.segments.split_at_mut(c.focus);
@@ -542,6 +596,7 @@ impl Session {
         self.converting = None;
         self.japanese_only = false;
         self.round = None;
+        self.predicting = false;
     }
 
     fn raw(&self) -> String {

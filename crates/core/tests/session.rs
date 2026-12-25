@@ -3,6 +3,7 @@
 mod common;
 
 use common::engine;
+use mk_core::dict::{Dict, DictSource, SourceEntry};
 use mk_core::{Engine, Key, Output, Session};
 
 /// アプリの側。確定した文字と、下線付きの文字を持つ。
@@ -57,6 +58,7 @@ fn run(script: &str) -> App {
                     "raw" => Key::CommitRaw,
                     "cycle" => Key::Cycle,
                     "other" => Key::Other,
+                    "tab" => Key::Predict,
                     _ => panic!("{name}"),
                 }
             }
@@ -224,7 +226,7 @@ fn preview_shows_what_the_down_key_chooses() {
 #[test]
 fn accented_words_are_offered() {
     let mut engine = engine();
-    engine.accents = mk_core::Accents::parse("étale\nČech").0;
+    engine.math.as_mut().unwrap().accents = mk_core::Accents::parse("étale\nČech").0;
     let press = |keys: &str, then: &[Key]| {
         let mut app = App::default();
         for key in keys.bytes().map(Key::Char).chain(then.iter().copied()) {
@@ -305,4 +307,93 @@ fn random_keys_keep_the_promises() {
             }
         }
     }
+}
+
+/// Tab は、最後の語を長い語に予測する。もう一度押すと次の候補、Backspace と Esc で予測の前に戻る。
+#[test]
+fn tab_predicts_longer_words() {
+    assert_eq!(after("teiginokenn<tab>"), "|定義の圏論");
+    assert_eq!(after("teiginokenn<tab><tab>"), "|定義の圏論的");
+    assert_eq!(after("teiginokenn<tab><enter>"), "定義の圏論|");
+    // 打ちかけのローマ字も含めて予測する
+    assert_eq!(after("kennr<tab>"), "|圏論");
+    // 予測を選んだまま、続けて打てる
+    assert_eq!(after("kennr<tab>no<enter>"), "圏論の|");
+    assert_eq!(after("teiginokenn<tab><bs>"), "|定義の圏");
+    assert_eq!(after("teiginokenn<tab><esc>"), "|定義の圏");
+    // 予測が無ければ何もしない
+    assert_eq!(after("teigi<tab>"), "|定義");
+    // 辞書の句の木から、語をまたいだ名詞の並びも出す (共変 → 共変関手)
+    assert_eq!(after("kyouhenn<tab>"), "|共変関手");
+    assert_eq!(after("teiginokyouhenn<tab><enter>"), "定義の共変関手|");
+}
+
+/// 句だけの別の辞書 (data/wiki.dict) の句は、コストの順に混ざる。変換は変わらない。
+#[test]
+fn tab_predicts_from_the_other_dictionary() {
+    let mut engine = engine();
+    let phrases = [("けんろんきそろん", "圏論基礎論", 100), ("けんろん", "圏論", 9000)];
+    let phrases = phrases.map(|(reading, text, cost)| SourceEntry { reading: reading.into(), text: text.into(), cost, lid: 0, rid: 0 }).into();
+    let source = DictSource { japanese: vec![], english: vec![], classes: vec![], matrix: vec![], pairs: vec![], phrases };
+    let before = engine.predict(b"kenn", 0, Default::default(), 9);
+    engine.extra = Some(Dict::from_bytes(&source.build().unwrap()).unwrap());
+    let texts: Vec<String> = engine.predict(b"kenn", 0, Default::default(), 9).into_iter().map(|c| c.text).collect();
+    assert_eq!(before.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["圏論", "圏論的"]);
+    assert_eq!(texts, ["圏論基礎論", "圏論", "圏論的"]);
+    let words = engine.decode(b"kennronnkisoronn", Default::default(), &[], true);
+    assert_ne!(words.iter().map(|w| w.text.as_str()).collect::<String>(), "圏論基礎論");
+}
+
+/// 足す辞書の語と組は変換に使う。組の中の本体の語は、本体の番号で引ける。
+#[test]
+fn converts_with_the_extra_dictionary() {
+    let entry = |reading: &str, text: &str, cost| SourceEntry { reading: reading.into(), text: text.into(), cost, lid: 1, rid: 1 };
+    let source = |japanese, pairs, size: usize| DictSource { japanese, english: vec![], classes: vec![0; size], matrix: vec![0; size * size], pairs, phrases: vec![] };
+    let base = source(vec![entry("かい", "回", 100), entry("かい", "階", 300), entry("せんけい", "線型", 100)], vec![], 2645); // 変換が名指しで使う品詞 (pos.rs) が収まる大きさ
+    let pair = |a: &str, b: &str, n| (a.to_string(), b.to_string(), n);
+    let extra = source(vec![entry("せんぽ", "選点", 100)], vec![pair("線型", "階", 400), pair("選点", "階", 400), pair("無い語", "階", 400)], 0);
+    let (base, extra) = base.build_with(&extra).unwrap();
+    let mut engine = Engine::new(Dict::from_bytes(&base).unwrap());
+    let extra = Dict::from_bytes(&extra).unwrap();
+    assert_eq!(extra.stamp, engine.dict.stamp);
+    let text = |engine: &Engine, keys: &[u8]| engine.decode(keys, Default::default(), &[], true).iter().map(|w| w.text.as_str()).collect::<String>();
+    assert_eq!(text(&engine, b"sennkeikai"), "線型回");
+    engine.extra = Some(extra);
+    assert_eq!(text(&engine, b"kai"), "回");
+    assert_eq!(text(&engine, b"sennkeikai"), "線型階");
+    assert_eq!(text(&engine, b"sennpokai"), "選点階");
+}
+
+/// つづりを間違えた英単語。勝手には変えず、候補と Tab で直した形を出す。
+#[test]
+fn suggests_spellings() {
+    let engine = engine();
+    assert_eq!(engine.spellings("derivd", 3), ["derived"]);
+    assert_eq!(engine.spellings("Defind", 3), ["Defined"]);
+    assert_eq!(engine.spellings("well-defind", 3), ["well-defined"]);
+    // 辞書にある語・短い語・遠い語には出さない
+    for typed in ["derived", "shef", "kernel"] {
+        assert!(engine.spellings(typed, 3).is_empty(), "{typed}");
+    }
+    let shown = |keys: &str| engine.decode(keys.as_bytes(), Default::default(), &[], true).iter().map(|w| w.text.as_str()).collect::<String>();
+    assert_eq!(shown("derivd"), "derivd");
+    let list: Vec<String> = engine.candidates(b"derivd", 0, 6, Default::default(), None).into_iter().map(|c| c.text).collect();
+    let at = |text: &str| list.iter().position(|t| t == text).unwrap();
+    assert!(at("derived") <= 3, "{list:?}");
+    // 途中まででも、Tab なら補う
+    assert_eq!(engine.predict(b"derrive", 0, Default::default(), 9)[0].text, "derived");
+}
+
+/// 日常のモードでは、Tab はこれまでどおり、確定してアプリに渡す。
+#[test]
+fn tab_passes_through_in_daily_mode() {
+    let mut engine = engine();
+    engine.math = None;
+    let mut app = App::default();
+    for c in "kenn".bytes() {
+        app.press(&engine, Key::Char(c));
+    }
+    app.press(&engine, Key::Predict);
+    assert!(!app.last.handled);
+    assert_eq!(app.text, "圏");
 }

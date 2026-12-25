@@ -61,6 +61,10 @@ pub fn run(engine: &Engine, verbose: bool) -> Result<()> {
         let p = |x: usize, n: usize| if n == 0 { "    -".into() } else { format!("{:5.1}%", 100.0 * x as f64 / n as f64) };
         println!("{kind:10} {:5}  {}   {}  {}  {}   {}", t[0], p(t[1], t[0]), p(t[6], t[0]), p(t[2], t[0]), p(t[3], t[0]), p(t[5], t[4]));
     }
+    // 直した例 (tests/regress.tsv) は、数学のモードの約束
+    if engine.mode() != mk_core::Mode::Math {
+        return Ok(());
+    }
     let regress = regress()?;
     let got = parallel(&regress, |(keys, _)| join(&convert(engine, keys)));
     let bad: Vec<_> = regress.iter().zip(&got).filter(|((_, want), got)| want != *got).collect();
@@ -186,7 +190,7 @@ pub fn missing(engine: &Engine, input: &str) -> Result<()> {
 }
 
 /// 英語の辞書の語を、1 語ずつ日本語の文に挟んで変換し、英字のまま残らない語を出す (よく使う語から)。
-/// 出たものは、settings/english.tsv にコスト付きで書くか、負けた日本語の語を settings/demote.tsv で下げる。
+/// 出たものは、settings/math/english.tsv にコスト付きで書くか、負けた日本語の語を settings/demote.tsv で下げる。
 pub fn english(engine: &Engine, db: &str) -> Result<()> {
     let db = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut q = db.prepare("SELECT word, weight FROM english_math_dictionary WHERE type = 0 ORDER BY weight, word")?;
@@ -207,5 +211,44 @@ pub fn english(engine: &Engine, db: &str) -> Result<()> {
         }
     }
     eprintln!("{} 語のうち {n} 語", words.len());
+    Ok(())
+}
+
+/// つづりを間違えた語 (組・打つ形・正しい形) を直した形が、候補に出る割合。単独で打ったときと、文に挟んで変換したときの両方。
+/// A は重みを決めるのに見た組、B は見ずに確かめるための組。
+pub fn spell(engine: &Engine, path: &str) -> Result<()> {
+    let text = std::fs::read_to_string(path)?;
+    let rows: Vec<Vec<&str>> = text.lines().filter(|l| !l.starts_with('#')).map(|l| l.split('\t').collect()).collect();
+    if let Some(bad) = rows.iter().find(|r| r.len() != 3) {
+        return Err(format!("{path}: {}", bad.join("\t")).into());
+    }
+    // 挟む文と、語の始まり
+    let places = [("", ""), ("", "noteiri"), ("sokode", "wotukau"), ("kono", "hahituyoudearu")];
+    let start = std::time::Instant::now();
+    let lists: Vec<Vec<String>> = rows.iter().map(|r| engine.spellings(r[1], 9)).collect();
+    let spent = start.elapsed().as_secs_f64() * 1e3 / rows.len() as f64;
+    let within = parallel(&rows, |r| {
+        places.map(|(before, after)| {
+            let keys = format!("{before}{}{after}", r[1]);
+            let words = convert(engine, &keys);
+            let (from, to) = (before.len(), before.len() + r[1].len());
+            let clause = engine.clauses(&words).into_iter().find(|c| c.start == from && c.end == to);
+            clause.and_then(|c| engine.clause_candidates(keys.as_bytes(), &words, &c, Default::default()).iter().position(|x| x.text == r[2]))
+        })
+    });
+    for set in ["A", "B"] {
+        let at: Vec<usize> = (0..rows.len()).filter(|&i| rows[i][0] == set).collect();
+        let share = |hit: &dyn Fn(usize) -> bool| at.iter().filter(|&&i| hit(i)).count() as f64 * 100.0 / at.len().max(1) as f64;
+        println!("{set} ({} 語)  1 番目 {:.1}%  3 番目まで {:.1}%", at.len(), share(&|i| lists[i].first().is_some_and(|x| x == rows[i][2])), share(&|i| lists[i].iter().take(3).any(|x| x == rows[i][2])));
+        for (n, (before, after)) in places.iter().enumerate() {
+            println!("   {before}〜{after}: 候補の 3 番目まで {:.1}%", share(&|i| within[i][n].is_some_and(|x| x < 4)));
+        }
+    }
+    println!("1 語 {spent:.2} ms");
+    for (r, (list, within)) in rows.iter().zip(lists.iter().zip(&within)) {
+        if list.first().is_none_or(|x| x != r[2]) || within.iter().any(|x| x.is_none_or(|x| x >= 4)) {
+            println!("{}\t{}\t{:?}\t{}", r[1], r[2], within.map(|x| x.map_or(-1, |x| x as i32 + 1)), list.join(" "));
+        }
+    }
     Ok(())
 }

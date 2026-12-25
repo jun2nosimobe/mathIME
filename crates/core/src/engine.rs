@@ -2,9 +2,9 @@
 //!
 //! 外から呼ぶのは decode (打ち終えた変換)・live (打っている途中)・clauses と candidates (文節と候補、clause.rs)。
 
-use crate::accents::Accents;
-use crate::dict::{Dict, Lang};
+use crate::dict::{bonus, Dict, Lang, Pair};
 use crate::letters::Letters;
+use crate::math::Math;
 use crate::romaji::Habits;
 use crate::user::UserDict;
 use crate::weights::Weights;
@@ -79,14 +79,57 @@ impl<'a> Request<'a> {
     }
 }
 
+/// 変換のモード。辞書 (data/base.dict と data/daily.dict) と、数学だけの規則 (math.rs) を使うかが違う。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Mode {
+    #[default]
+    Math,
+    Daily,
+}
+
+impl Mode {
+    pub fn other(self) -> Mode {
+        match self {
+            Mode::Math => Mode::Daily,
+            Mode::Daily => Mode::Math,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Math => "数学",
+            Mode::Daily => "日常",
+        }
+    }
+}
+
+/// 次の語を決めたときの、語の組。同じ組が両方の辞書にあることは無い (足す辞書には、本体に無い組だけを入れる)。
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Pairs<'a>([&'a [Pair]; 2]);
+
+impl Pairs<'_> {
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(|p| p.is_empty())
+    }
+
+    /// 前の語が prev のときに安くする分。
+    #[inline]
+    pub fn bonus(&self, prev: u32) -> i32 {
+        self.0.iter().filter(|p| !p.is_empty()).map(|p| bonus(p, prev)).sum()
+    }
+}
+
 pub struct Engine {
     pub dict: Dict,
+    /// 足す辞書 (Wikipedia から数えた語・組・句 data/wiki.dict)。dict といっしょに作ったもの (Dict::stamp が同じ)。無くてもよい。
+    pub extra: Option<Dict>,
     pub user: UserDict,
     pub weights: Weights,
     /// 半角のまま入れる記号。ほかの記号は全角にする。
     pub half_width: String,
     pub habits: Habits,
-    pub accents: Accents,
+    /// 数学のモードだけの規則 (TeX・式の文字・修飾付きの語)。日常のモードでは None。
+    pub math: Option<Math>,
     pub(crate) letters: Letters,
 }
 
@@ -94,7 +137,19 @@ impl Engine {
     pub fn new(dict: Dict) -> Engine {
         let english = dict.trie(Lang::English);
         let letters = Letters::new(english.entries.iter().map(|e| dict.text(e)));
-        Engine { letters, dict, user: UserDict::default(), weights: Weights::default(), half_width: String::new(), habits: Habits::default(), accents: Accents::default() }
+        Engine { letters, dict, extra: None, user: UserDict::default(), weights: Weights::default(), half_width: String::new(), habits: Habits::default(), math: Some(Math::default()) }
+    }
+
+    /// この語が次に来ると安くなる組。本体の辞書のものと、足す辞書のもの。
+    pub(crate) fn pairs(&self, next: u32) -> Pairs<'_> {
+        if next == 0 || !self.weights.pairs {
+            return Pairs::default();
+        }
+        Pairs([self.dict.pairs(next), self.extra.as_ref().map_or(&[], |d| d.pairs(next))])
+    }
+
+    pub fn mode(&self) -> Mode {
+        if self.math.is_some() { Mode::Math } else { Mode::Daily }
     }
 
     /// 変換する。fin は打ち終えているか (最後の n を ん と読むか、打ちかけを残すか)。fixed は始まりの順に並べておく。
