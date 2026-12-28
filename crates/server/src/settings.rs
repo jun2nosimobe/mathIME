@@ -325,7 +325,7 @@ unsafe fn save(window: HWND) {
             return Ok(());
         }
         std::fs::create_dir_all(path.parent().unwrap())?;
-        std::fs::write(path, text)
+        mk_data::replace(&path, text.as_bytes())
     };
     match write(habits_path(&root), habits::write(&choices)).and_then(|_| write(keys::path(&root), keys)) {
         Ok(()) => status(window, "保存しました。次に打ち始めるところから効きます。"),

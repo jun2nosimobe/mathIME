@@ -134,6 +134,19 @@ pub fn may_begin(pending: &[u8], kana: &[u8]) -> bool {
     table().iter().any(|(k, (v, _))| k.starts_with(pending) && v.as_slice() == kana)
 }
 
+/// 打ちかけのローマ字 pending を打ち続けるとなりうるかな。短いもので始まる長いもの (き に対する きゃ) は出さない。
+pub fn endings(pending: &[u8]) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = table().iter().filter(|(k, _)| k.starts_with(pending)).map(|(_, (v, _))| v.clone()).collect();
+    if let ([a, b, ..], Some(tsu)) = (pending, kana::code('っ')) {
+        if a == b && *a != b'n' {
+            out.extend(endings(&pending[1..]).into_iter().map(|rest| [vec![tsu], rest].concat()));
+        }
+    }
+    out.sort_unstable();
+    out.dedup_by(|longer, shorter| longer.starts_with(shorter));
+    out
+}
+
 /// 打ちかけのローマ字 (k、sh、n …) か。
 pub fn is_pending(rest: &[u8]) -> bool {
     !rest.is_empty() && rest.len() < MAX_KEYS && table().keys().any(|k| k.len() > rest.len() && k.starts_with(rest))
@@ -215,4 +228,21 @@ pub fn keys_for(text: &str, habits: &Habits) -> Option<String> {
         }
     }
     Some(parts.concat())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endings_of_a_pending_consonant() {
+        let kana = |p: &str| endings(p.as_bytes()).iter().map(|k| kana::hiragana(k)).collect::<Vec<_>>();
+        let k = kana("k");
+        assert!(["か", "き", "く", "け", "こ"].iter().all(|c| k.contains(&c.to_string())) && !k.contains(&"きゃ".into()), "{k:?}");
+        assert!(kana("ky").contains(&"きゃ".into()));
+        assert!(kana("kk").contains(&"っか".into()));
+        for p in ["k", "sh", "tt", "n", "ts"] {
+            assert!(endings(p.as_bytes()).iter().all(|k| may_begin(p.as_bytes(), k)), "{p}");
+        }
+    }
 }

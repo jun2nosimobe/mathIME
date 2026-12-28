@@ -5,6 +5,7 @@
 //! - 1 字だけの小文字を、数の後ろとしてもつなぐ (`p進`、`n個`)。
 //! - 記号の隣の 1 字だけの母音を、式の文字と見る (`a=b`)。
 //! - `n-` の n を英字と見る (`n-次元`)。式の後ろに空白を置いた助詞を、英単語と見ない (`$x$ to $y$`)。
+//! - 式のすぐ後ろの ka を、化 でなく か と読む (`$0$か$1$`)。
 //! - 修飾付きの語 (`etale` → étale、settings/accents.tsv)。
 //!
 //! ほかの規則 (日本語と英語を混ぜる格子、記号、伸ばし棒) は、どちらのモードでも同じ。
@@ -12,6 +13,7 @@
 
 use crate::accents::Accents;
 use crate::engine::{Engine, Kind};
+use crate::names::Names;
 use crate::near::{at, is_vowel, starts};
 use crate::pos::{NOUN, NUMBER, SYMBOL};
 use crate::romaji;
@@ -25,10 +27,14 @@ use std::sync::LazyLock;
 pub struct Math {
     pub weights: MathWeights,
     pub accents: Accents,
+    /// 予測で先に出す名前。
+    pub names: Names,
 }
 
 /// 日常のモードの、修飾付きの語の表 (空)。
 static NO_ACCENTS: LazyLock<Accents> = LazyLock::new(Accents::default);
+
+static NO_NAMES: LazyLock<Names> = LazyLock::new(Names::default);
 
 /// 英単語にも見える助詞。
 const PARTICLES: &[&[u8]] = &[b"to", b"no", b"ni", b"ga", b"ha", b"wo", b"de", b"ka", b"mo", b"ya"];
@@ -40,6 +46,11 @@ impl Engine {
     /// 修飾付きの語の表。日常のモードでは空。
     pub fn accents(&self) -> &Accents {
         self.math.as_ref().map_or(&NO_ACCENTS, |m| &m.accents)
+    }
+
+    /// 予測で先に出す名前。日常のモードでは空。
+    pub(crate) fn names(&self) -> &Names {
+        self.math.as_ref().map_or(&NO_NAMES, |m| &m.names)
     }
 
     /// 位置 i の `$` か `\` から始まる TeX を並べる。TeX でなければ false (ほかの記号と同じに読む)。
@@ -82,6 +93,11 @@ fn count(w: &MathWeights, math: &[u8]) -> Option<i32> {
 }
 
 impl Math {
+    /// 式のすぐ後ろに置くときに足すコスト。`$0$ka$1$` は $0$化$1$ でなく $0$か$1$ (文章では、式の後ろの 化 は見つからなかった)。
+    pub(crate) fn after_math(&self, arc: &Arc, typed: &[u8], text: impl Fn() -> String) -> i32 {
+        if arc.kind == Kind::Japanese && typed == b"ka" && text() == "化" { self.weights.math_ka } else { 0 }
+    }
+
     /// 隣の打鍵から、英字のつもりで打ったと見るか (`n-`)。
     pub(crate) fn favours(&self, keys: &[u8], i: usize, j: usize) -> bool {
         self.weights.lone_n && lone_n(keys, i, j)

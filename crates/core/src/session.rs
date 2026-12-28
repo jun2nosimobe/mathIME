@@ -4,8 +4,12 @@
 
 use crate::clause::Candidate;
 use crate::engine::{Context, Engine, Kind, Request, Word};
+use crate::lone::Edge;
 use crate::pos::NOUN;
 use crate::{kana, romaji, tex};
+use predicting::Predicting;
+
+mod predicting;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -63,10 +67,16 @@ pub struct Preview {
     pub list: Vec<String>,
     /// 打ったままの英字。見えている形と同じなら空。
     pub raw: String,
+    /// 確度の高い予測。Tab で入る。
+    pub ahead: String,
+    /// 上限まで打った。文字のキーは、もう受け取っても何もしない。
+    pub full: bool,
 }
 
-/// 予測の候補の数。
-const PREDICTIONS: usize = 18;
+/// 確定せずに打てる長さ (打鍵)。キーが押されたままになっても、変換が重くならないように。
+const FULL: usize = 300;
+/// 数式も含めた長さ。数式は長くても重くならないので、FULL には数えない。
+const FULL_WITH_TEX: usize = 1000;
 
 /// 打ち始めの、この打鍵数までは窓を出さない。1 打鍵ごとに読みが変わって、出たり消えたりするため。
 const QUIET: usize = 3;
@@ -107,6 +117,11 @@ impl Segment {
 struct Conversion {
     segments: Vec<Segment>,
     focus: usize,
+    /// Shift+Space で始めた変換。Space か ↓ で候補を進めるまでは、続けて押した Shift+Space も次の候補へ進む。
+    /// 前へ戻ると、1 番目からすぐ末尾の珍しい候補へ飛んでしまう。
+    shifted: bool,
+    /// Space で始めた変換。ほかのキーで始めたものと違い、ひらがなで見せる語 (kana_first.rs) も、よく使う形にしてある。
+    plain: bool,
 }
 
 impl Conversion {
@@ -138,8 +153,10 @@ pub struct Session {
     /// 左側の文 (前に確定したもの)。
     context: Context,
     keys: Vec<u8>,
-    /// 今の変換。打つたびに作り直す。
+    /// 今の変換のうち、見えている形。打つたびに作り直す。
     words: Vec<Word>,
+    /// 今の変換。words と違うのは、ひらがなで見せている語 (kana_first.rs) だけ。
+    found: Vec<Word>,
     /// 手で選んだ語。作り直しても変えない。
     fixed: Vec<Word>,
     converting: Option<Conversion>,
@@ -148,8 +165,8 @@ pub struct Session {
     round: Option<Round>,
     /// 確定した語と、その後ろの左側の文。カーソルが戻ってきたとき、前の文がこれと合えば使う。
     written: Vec<(String, Context)>,
-    /// 変換中の最後の文節が、予測の候補 (Tab)。Backspace で予測の前に戻す。
-    predicting: bool,
+    /// 変換中の最後の文節が、予測の候補 (Tab)。
+    predicting: Option<Predicting>,
 }
 
 /// 覚えておく確定した語の数。
@@ -172,7 +189,7 @@ impl Session {
     /// 前に確定した語と合えば、そのときの左側の文を使い、合わなければ前の文から見積もる。
     pub fn read_before(&mut self, engine: &Engine, text: &str) {
         if !self.is_composing() {
-            self.context = self.recall(text).unwrap_or_else(|| engine.context_of(text));
+            self.context = Context { edge: Edge::of(text), ..self.recall(text).unwrap_or_else(|| engine.context_of(text)) };
         }
     }
 
@@ -195,6 +212,7 @@ impl Session {
             self.written.push((w.text.clone(), self.context));
         }
         self.context.english = false;
+        self.context.edge = Edge::of(&words.iter().map(|w| w.text.as_str()).collect::<String>());
         let extra = self.written.len().saturating_sub(WRITTEN);
         self.written.drain(..extra);
     }
@@ -222,22 +240,23 @@ impl Session {
                 self.context = Context::default();
                 return Output { commit, ..Output::default() };
             }
-            Key::Predict if converting => self.step(1),
+            Key::Space if self.predicting.is_some() => commit = self.commit_spaced(engine),
+            Key::Predict | Key::Space if converting => self.step(1),
             Key::Predict => self.predict(engine),
-            Key::Space if converting => self.step(1),
             Key::Space if self.inside_tex() => self.type_key(engine, b' '),
             Key::Space if self.words.last().is_some_and(|w| w.kind == Kind::Pending) => {
                 // 打ちかけのローマ字を読み切ってから、日本語で終われば変換、英字で終われば確定
-                self.words = engine.search(&self.request(engine, true));
-                if self.words.last().is_some_and(|w| w.kind == Kind::Japanese) {
-                    self.convert(engine, false);
+                let words = self.read_out(engine);
+                if words.last().is_some_and(|w| w.kind == Kind::Japanese) {
+                    self.convert_again(engine);
                 } else {
+                    self.show(engine, words);
                     commit = self.commit_spaced(engine);
                 }
             }
-            Key::Space if self.words.last().is_some_and(|w| w.kind == Kind::Japanese) => self.convert(engine, false),
+            Key::Space if self.words.last().is_some_and(|w| w.kind == Kind::Japanese) => self.convert_again(engine),
             Key::Space => commit = self.commit_spaced(engine),
-            Key::ShiftSpace if converting => self.step(-1),
+            Key::ShiftSpace if converting => self.step_shifted(),
             Key::ShiftSpace => self.read_as_japanese(engine),
             Key::Down => self.pick_latest(engine, 1),
             Key::Up => self.pick_latest(engine, -1),
@@ -245,7 +264,7 @@ impl Session {
             Key::ShiftLeft | Key::ShiftRight => self.resize(engine, key == Key::ShiftRight),
             Key::Hiragana | Key::Katakana | Key::Raw => self.rewrite(engine, key),
             Key::Cycle => self.cycle(engine),
-            Key::Esc => self.cancel(),
+            Key::Esc => self.cancel(engine),
             Key::Backspace => self.delete_back(engine),
         }
         Output { handled: true, commit, ..self.view() }
@@ -262,9 +281,13 @@ impl Session {
         words.iter().map(|w| w.text.as_str()).collect()
     }
 
-    /// 確定して空白を足す (英単語の後の Space)。英単語の後なら、次の英単語を安くする。
+    /// 確定して空白を足す (英単語と、Tab で入れた予測の後の Space)。英単語の後なら、次の英単語を安くする。
     fn commit_spaced(&mut self, engine: &Engine) -> String {
-        let english = self.converting.is_none() && self.words.last().is_some_and(|w| w.kind == Kind::English && w.end >= w.start + 3);
+        let last = match &self.converting {
+            Some(c) => c.segments.last().and_then(|s| s.words.last()),
+            None => self.words.last(),
+        };
+        let english = last.is_some_and(|w| w.kind == Kind::English && w.end >= w.start + 3);
         let commit = self.commit(engine) + " ";
         self.context.spaced = english;
         self.written.push((" ".into(), self.context));
@@ -287,8 +310,10 @@ impl Session {
     pub fn preview(&self, engine: &Engine, count: usize) -> Preview {
         let raw = self.raw();
         let shown: String = self.view().preedit.iter().map(|p| p.text.as_str()).collect();
-        let mut list = Vec::new();
-        if self.converting.is_none() {
+        let (mut list, mut ahead) = (Vec::new(), String::new());
+        let full = self.is_full();
+        // 上限の後は、押されたままのキーが来るたびに候補を作り直さない
+        if self.converting.is_none() && !full {
             if self.keys.len() <= QUIET {
                 return Preview::default();
             }
@@ -297,15 +322,26 @@ impl Session {
                 let n = s.list.len();
                 list = (0..n.min(count)).map(|i| s.list[(s.at + i) % n].text.clone()).collect();
             }
+            // もう見えているもの (riemann と打ち終えた Riemann) は出さない
+            ahead = self.foresee(engine).map(|(_, f)| f.guess.candidate.text).filter(|t| !shown.ends_with(t)).unwrap_or_default();
         }
-        Preview { list, raw: if raw == shown { String::new() } else { raw } }
+        Preview { list, ahead, raw: if raw == shown { String::new() } else { raw }, full }
     }
 
     // ---- キーごとの処理 ----
 
-    /// 文字を 1 つ打つ。変換中なら、変換をやめて打つのに戻ってから。
+    /// これ以上打てないか。
+    fn is_full(&self) -> bool {
+        let tex: usize = self.words.iter().filter(|w| w.kind == Kind::Tex).map(|w| w.end - w.start).sum();
+        self.keys.len() >= FULL_WITH_TEX || self.keys.len().saturating_sub(tex) >= FULL
+    }
+
+    /// 文字を 1 つ打つ。変換中なら、変換をやめて打つのに戻ってから。上限まで打ってあれば、何もしない。
     fn type_key(&mut self, engine: &Engine, c: u8) {
-        self.leave_conversion();
+        if self.is_full() {
+            return;
+        }
+        self.leave_conversion(engine);
         self.keys.push(c);
         self.refresh(engine);
     }
@@ -323,9 +359,37 @@ impl Session {
     fn read_as_japanese(&mut self, engine: &Engine) {
         self.japanese_only = true;
         self.fixed.clear();
-        self.words.clear();
+        self.convert_again(engine);
+        if let Some(c) = &mut self.converting {
+            c.shifted = true;
+        }
+    }
+
+    /// 変換をやり直して、候補を選び始める (Space)。ひらがなで見せていた語も、ここからはよく使う形。やり直したものが 1 位。見えていたものと変われば 1 位を見せ、
+    /// 同じなら、日本語の最初の文節 (手で選んだものは除く) を 2 位にする。
+    fn convert_again(&mut self, engine: &Engine) {
+        let text = |words: &[Word]| words.iter().map(|w| w.text.as_str()).collect::<String>();
+        let before = text(&self.words);
+        self.found.clear();
         self.refresh(engine);
-        self.convert(engine, false);
+        let words = self.read_out(engine);
+        let segments = self.segments(engine, &words);
+        let japanese = |s: &Segment| s.words[0].kind == Kind::Japanese;
+        let focus = segments.iter().position(|s| japanese(s) && !s.chosen).or_else(|| segments.iter().position(japanese)).unwrap_or(0);
+        self.converting = Some(Conversion { segments, focus, shifted: false, plain: true });
+        self.fill(engine);
+        if text(&words) == before {
+            self.step(1);
+        }
+    }
+
+    /// 変換中の Shift+Space。前の候補へ戻る。Shift+Space で始めた変換なら、次へ進む。
+    fn step_shifted(&mut self) {
+        let forward = self.converting.as_ref().is_some_and(|c| c.shifted);
+        self.step(if forward { 1 } else { -1 });
+        if let Some(c) = &mut self.converting {
+            c.shifted = forward;
+        }
     }
 
     /// ↓・↑。打っている間に見せている、最後の文節の候補から選ぶ。
@@ -341,6 +405,7 @@ impl Session {
 
     /// ←・→。変換中なら選ぶ文節を動かし (端は反対側につながる)、そうでなければ変換を始める (← なら最後の文節から)。
     fn move_focus(&mut self, engine: &Engine, left: bool) {
+        self.settle();
         match &mut self.converting {
             Some(c) => {
                 let n = c.segments.len();
@@ -352,20 +417,22 @@ impl Session {
     }
 
     /// Esc。変換中なら変換をやめ、そうでなければ打ちかけを捨てる。
-    fn cancel(&mut self) {
-        self.predicting = false;
+    fn cancel(&mut self, engine: &Engine) {
+        self.untype();
         if self.converting.take().is_none() {
             self.clear();
+        } else if self.words.last().is_some_and(|w| w.end != self.keys.len()) {
+            // 予測を選んだ後に、ほかの文節へ移っていた。打鍵は予測した語のもの
+            self.refresh(engine);
         }
     }
 
     /// Backspace。予測中なら予測の前に戻し、変換中なら変換をやめるだけ、そうでなければ最後の 1 文字を消す。
     fn delete_back(&mut self, engine: &Engine) {
-        if self.predicting {
+        if self.untype() {
             self.converting = None;
-            self.predicting = false;
         } else if self.converting.is_some() {
-            self.leave_conversion();
+            self.leave_conversion(engine);
         } else {
             self.backspace(engine);
         }
@@ -379,6 +446,9 @@ impl Session {
         let at = s.at / 9 * 9 + number;
         if at < s.list.len() {
             choose(s, at);
+            self.complete();
+            self.settle();
+            let Some(c) = &mut self.converting else { return };
             c.focus = (c.focus + 1).min(c.segments.len() - 1);
             self.fill(engine);
         }
@@ -394,7 +464,7 @@ impl Session {
         let steps = boundaries(&self.keys, start);
         let new = if longer { steps.iter().copied().find(|&b| b > end) } else { steps.iter().copied().rev().find(|&b| b < end && b > start) };
         let Some(new) = new else { return };
-        self.predicting = false;
+        self.predicting = None;
         let mut c = self.converting.take().unwrap();
         c.segments.truncate(c.focus);
         let left: Vec<Word> = c.segments.iter().flat_map(|s| s.words.clone()).collect();
@@ -404,6 +474,7 @@ impl Session {
         choose(&mut s, 0);
         let fixed = [left, s.words.clone()].concat();
         let words = engine.search(&Request { fixed: &fixed, keep: &[], ..self.request(engine, true) });
+        let words = if c.plain { words } else { engine.kana_first(&self.keys, &words, &fixed) };
         let right: Vec<Word> = words.into_iter().filter(|w| w.start >= new).collect();
         c.segments.push(s);
         c.segments.extend(self.segments(engine, &right));
@@ -435,7 +506,7 @@ impl Session {
             choose(s, at);
         }
         if whole {
-            self.leave_conversion();
+            self.leave_conversion(engine);
         }
     }
 
@@ -455,49 +526,16 @@ impl Session {
         self.round = Some(round);
     }
 
-    /// Tab。最後の文節 (後ろに打ちかけのローマ字があれば、それも含めて) で始まる長い語を、候補にして選ぶ。
-    /// 出なければ、文節の中の後ろの語から試す。どこからも出なければ何もしない。
-    fn predict(&mut self, engine: &Engine) {
-        let segments = self.segments(engine, &self.words);
-        let Some(last) = segments.last() else { return };
-        let pending = last.words.iter().all(|w| w.kind == Kind::Pending);
-        let mut starts: Vec<usize> = Vec::new();
-        if pending && segments.len() > 1 {
-            starts.push(segments[segments.len() - 2].start);
-        }
-        starts.extend(last.words.iter().map(|w| w.start));
-        // つづりを間違えた英単語は途中で切れていることがあるので、最後に続く英字の中の、近い語のある最初の切れ目から
-        let tail = self.keys.iter().rposition(|c| !c.is_ascii_alphabetic()).map_or(0, |i| i + 1);
-        let near = |s: &usize| *s >= tail && !engine.predict_spelled(&self.keys[*s..]).is_empty();
-        let tails = || self.words.iter().map(|w| w.start);
-        if let Some(start) = tails().find(|s| engine.misspelled(&self.keys[*s..]) && near(s)) {
-            starts.insert(0, start);
-        }
-        // ローマ字としても読めるつづり (gausian) は、ほかの予測が何も無いときだけ
-        if starts.iter().all(|&s| engine.predict(&self.keys, s, Context::default(), 1).is_empty()) {
-            starts.extend(tails().find(near));
-        }
-        for start in starts {
-            let before: Vec<Word> = self.words.iter().filter(|w| w.end <= start).cloned().collect();
-            let list = engine.predict(&self.keys, start, engine.context_after(self.context, &before), PREDICTIONS);
-            if list.is_empty() {
-                continue;
-            }
-            let mut segments = self.segments(engine, &before);
-            let mut s = Segment { start, end: self.keys.len(), words: Vec::new(), list, at: 0, chosen: true };
-            choose(&mut s, 0);
-            segments.push(s);
-            self.converting = Some(Conversion { focus: segments.len() - 1, segments });
-            self.predicting = true;
-            return;
-        }
+    /// 手で選んだ語の終わり。ここより後ろは、変換が決めたもの。
+    fn free(&self) -> usize {
+        self.fixed.iter().map(|w| w.end).max().unwrap_or(0)
     }
 
     // ---- 変換と、変換中の状態 ----
 
     /// 今の打鍵の変換の頼み。見えている語のうち、最後の文節より前はなるべく変えない。
     fn request<'a>(&'a self, engine: &Engine, fin: bool) -> Request<'a> {
-        Request { keys: &self.keys, context: self.context, fixed: &self.fixed, fin, keep: engine.settled(&self.words), japanese_only: self.japanese_only }
+        Request { keys: &self.keys, context: self.context, fixed: &self.fixed, fin, keep: engine.settled(&self.found), japanese_only: self.japanese_only }
     }
 
     /// 打つたびに、全体を変換し直す。
@@ -507,36 +545,50 @@ impl Session {
         }
         // 母音の後の n は、次を待たずに ん と見せる。見えているものと、Enter で入るものを同じにするため
         let fin = matches!(self.keys.as_slice(), [.., b'a' | b'i' | b'u' | b'e' | b'o', b'n']);
-        self.words = engine.search(&self.request(engine, fin));
+        self.found = engine.search(&self.request(engine, fin));
         // 打ちかけのローマ字 (sheaf の f) が、読み切ると辞書の英単語 (4 字以上) の終わりになるなら、そちらを見せる。
         // シェア + 打ちかけの f と見せたままだと、Space で シェアf と確定してしまう
-        if let Some(pending) = self.words.last().filter(|w| w.kind == Kind::Pending) {
+        if let Some(pending) = self.found.last().filter(|w| w.kind == Kind::Pending) {
             let done = engine.search(&self.request(engine, true));
             let english = done.last().is_some_and(|w| {
                 w.kind == Kind::English && w.start < pending.start && w.end - w.start >= 4 && engine.is_english_word(&w.text)
             });
             if english {
-                self.words = done;
+                self.found = done;
             }
         }
+        self.show(engine, self.found.clone());
     }
 
-    /// 変換を始める。last なら最後の文節を、そうでなければ最初の文節を選ぶ。
+    /// 変換の結果を、見せる形にする。
+    fn show(&mut self, engine: &Engine, found: Vec<Word>) {
+        self.words = engine.kana_first(&self.keys, &found, &self.fixed);
+        self.found = found;
+    }
+
+    /// 見えている形のまま、変換を始める。last なら最後の文節を、そうでなければ最初の文節を選ぶ。
     fn convert(&mut self, engine: &Engine, last: bool) {
-        // 打ちかけのローマ字も、読めるところまで読む
-        let words = if self.words.iter().any(|w| w.kind == Kind::Pending) { engine.search(&self.request(engine, true)) } else { self.words.clone() };
+        let words = engine.kana_first(&self.keys, &self.read_out(engine), &self.fixed);
         let segments = self.segments(engine, &words);
         let focus = if last { segments.len() - 1 } else { 0 };
-        self.converting = Some(Conversion { segments, focus });
+        self.converting = Some(Conversion { segments, focus, shifted: false, plain: false });
         self.fill(engine);
     }
 
-    /// 変換をやめて打つのに戻る。手で選んだ文節は、そのまま動かさない。
-    fn leave_conversion(&mut self) {
-        self.predicting = false;
+    /// 今の変換。打ちかけのローマ字があれば、それも読めるところまで読む。
+    fn read_out(&self, engine: &Engine) -> Vec<Word> {
+        if self.found.iter().any(|w| w.kind == Kind::Pending) { engine.search(&self.request(engine, true)) } else { self.found.clone() }
+    }
+
+    /// 変換をやめて打つのに戻る。手で選んだ文節と、Space で漢字にした語は、そのまま動かさない。
+    fn leave_conversion(&mut self, engine: &Engine) {
+        self.predicting = None;
         let Some(c) = self.converting.take() else { return };
-        self.fixed = c.segments.iter().filter(|s| s.chosen).flat_map(|s| s.words.clone()).collect();
+        let chosen: Vec<Word> = c.segments.iter().filter(|s| s.chosen).flat_map(|s| s.words.clone()).collect();
         self.words = c.into_words();
+        let kana = engine.kana_first(&self.keys, &self.words, &chosen);
+        self.fixed = self.words.iter().zip(&kana).filter(|(w, k)| w.text != k.text || chosen.contains(w)).map(|(w, _)| w.clone()).collect();
+        self.found = self.words.clone();
     }
 
     /// 選んでいる文節の候補を用意する。
@@ -548,7 +600,9 @@ impl Session {
 
     fn step(&mut self, by: isize) {
         if let Some(c) = &mut self.converting {
+            c.shifted &= by < 0;
             c.step(by);
+            self.complete();
         }
     }
 
@@ -571,9 +625,10 @@ impl Session {
         // 「関数ん」の ん は、次に母音が来れば な行 になる打ちかけ。圏 のように語の一部なら、打ちかけとは見ない
         let last = self.words.last()?;
         // 修飾付きの形がある英語 (etale) なら、それを選べるように
-        if last.kind == Kind::English && !engine.accents().forms(&last.text).is_empty() {
+        let typed = String::from_utf8_lossy(&self.keys[last.start..last.end]);
+        if last.kind == Kind::English && !engine.accents().forms(&typed).is_empty() {
             let segments = self.segments(engine, &self.words);
-            let mut c = Conversion { focus: segments.len() - 1, segments };
+            let mut c = Conversion { focus: segments.len() - 1, segments, shifted: false, plain: false };
             let (left, s) = c.segments.split_at_mut(c.focus);
             prepare(engine, &self.keys, self.context, left, &mut s[0], &[]);
             return Some(c);
@@ -584,7 +639,7 @@ impl Session {
         let count = segments.len();
         segments.extend(self.segments(engine, rest));
         let focus = segments[..count].iter().rposition(|s| s.words[0].kind == Kind::Japanese)?;
-        let mut c = Conversion { segments, focus };
+        let mut c = Conversion { segments, focus, shifted: false, plain: false };
         c.fill(engine, &self.keys, self.context);
         Some(c)
     }
@@ -592,11 +647,12 @@ impl Session {
     fn clear(&mut self) {
         self.keys.clear();
         self.words.clear();
+        self.found.clear();
         self.fixed.clear();
         self.converting = None;
         self.japanese_only = false;
         self.round = None;
-        self.predicting = false;
+        self.predicting = None;
     }
 
     fn raw(&self) -> String {
@@ -659,9 +715,11 @@ fn boundaries(keys: &[u8], start: usize) -> Vec<usize> {
     out
 }
 
-/// 文節の候補をそろえる。今の表記が必ず入り、それを選んだ形にする。
+/// 文節の候補をそろえて、今の表記を選んだ形にする。初めてそろえるときは、今の表記を 1 位に置く。
+/// 一覧の途中にあると、次へ進んだときに上位の候補を飛ばしてしまう。
 fn prepare(engine: &Engine, keys: &[u8], context: Context, left: &[Segment], s: &mut Segment, right: &[Segment]) {
-    if s.list.is_empty() {
+    let fresh = s.list.is_empty();
+    if fresh {
         let next = right.first().and_then(|s| s.words.first()).filter(|w| !matches!(w.kind, Kind::Space | Kind::Pending));
         let before: Vec<Word> = left.iter().flat_map(|s| s.words.clone()).collect();
         s.list = engine.candidates(keys, s.start, s.end, engine.context_after(context, &before), next);
@@ -672,6 +730,10 @@ fn prepare(engine: &Engine, keys: &[u8], context: Context, left: &[Segment], s: 
         s.list.insert(0, Candidate { text, lid: s.words[0].lid, rid: w.rid, kind: w.kind, id: w.id });
         0
     });
+    if fresh {
+        s.list[..=s.at].rotate_right(1);
+        s.at = 0;
+    }
 }
 
 fn choose(s: &mut Segment, at: usize) {

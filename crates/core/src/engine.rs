@@ -3,7 +3,9 @@
 //! 外から呼ぶのは decode (打ち終えた変換)・live (打っている途中)・clauses と candidates (文節と候補、clause.rs)。
 
 use crate::dict::{bonus, Dict, Lang, Pair};
+use crate::kana_first::KanaFirst;
 use crate::letters::Letters;
+use crate::lone::Edge;
 use crate::math::Math;
 use crate::romaji::Habits;
 use crate::user::UserDict;
@@ -37,6 +39,8 @@ pub struct Context {
     pub word: bool,
     /// 直前が、3 文字以上の英単語と空白 (etale site の site の前)。次の 4 文字以上の英単語を安くする。
     pub spaced: bool,
+    /// すぐ左の字。かな 1 文字だけを打つときに見る (lone.rs)。探索の途中では使わない。
+    pub edge: Edge,
 }
 
 /// 変換の結果の 1 語。
@@ -128,6 +132,8 @@ pub struct Engine {
     /// 半角のまま入れる記号。ほかの記号は全角にする。
     pub half_width: String,
     pub habits: Habits,
+    /// 打っている間は、ひらがなで見せる語 (言う → いう)。
+    pub kana_first: KanaFirst,
     /// 数学のモードだけの規則 (TeX・式の文字・修飾付きの語)。日常のモードでは None。
     pub math: Option<Math>,
     pub(crate) letters: Letters,
@@ -137,7 +143,7 @@ impl Engine {
     pub fn new(dict: Dict) -> Engine {
         let english = dict.trie(Lang::English);
         let letters = Letters::new(english.entries.iter().map(|e| dict.text(e)));
-        Engine { letters, dict, extra: None, user: UserDict::default(), weights: Weights::default(), half_width: String::new(), habits: Habits::default(), math: Some(Math::default()) }
+        Engine { letters, dict, extra: None, user: UserDict::default(), weights: Weights::default(), half_width: String::new(), habits: Habits::default(), kana_first: KanaFirst::default(), math: Some(Math::default()) }
     }
 
     /// この語が次に来ると安くなる組。本体の辞書のものと、足す辞書のもの。

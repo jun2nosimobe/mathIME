@@ -2,8 +2,9 @@
 
 use crate::dict::{has, Connections, Dict, Lang};
 use crate::engine::{Context, Engine, Fixed, Kind, Pairs, Word};
+use crate::lone::Edge;
 use crate::near;
-use crate::pos::NUMBER;
+use crate::pos::{NOUN, NUMBER};
 use crate::weights::Weights;
 use crate::words::{Arc, Note, Surface};
 
@@ -77,6 +78,10 @@ pub(crate) struct Step<'a> {
     row: Connections<'a>,
     /// この語を安くする、前の語。
     pub pairs: Pairs<'a>,
+    /// 式のすぐ後ろに置くときに足すコスト (math.rs)。ほとんどの語では 0。
+    pub after_math: i32,
+    /// 式の語の番号。
+    tex: u32,
     /// この語の始まり (打鍵の位置)。
     start: usize,
 }
@@ -89,16 +94,16 @@ impl Step<'_> {
         let last = if let Last::Set(id) = self.last { id } else { before.last };
         if before.open_n && !arc.follows_open_n(self.start) {
             // ん と読んだ n の後は、英単語しか来ない
-            return (Cost { rule: CLOSED, ..Cost::default() }, Context { rid: arc.rid, english: false, last, open_n: false, word: false, spaced: false });
+            return (Cost { rule: CLOSED, ..Cost::default() }, Context { rid: arc.rid, english: false, last, open_n: false, word: false, spaced: false, edge: Edge::Start });
         }
         if arc.kind == Kind::Space {
             // 空白は素通し: 前の語の品詞をそのまま次へ渡す。英単語の後の空白は、次も英単語になりやすい
             let spaced = before.word || before.spaced;
-            return (Cost { word: arc.cost, ..Cost::default() }, Context { rid: before.rid, english: false, last, open_n: false, word: false, spaced });
+            return (Cost { word: arc.cost, ..Cost::default() }, Context { rid: before.rid, english: false, last, open_n: false, word: false, spaced, edge: Edge::Start });
         }
         if self.mark == Some(Mark::Long) && tail == Tail::Stretches {
             // 前の語の一部なので、前の語の品詞のまま次へ渡す
-            return (Cost { rule: w.long, ..Cost::default() }, Context { rid: before.rid, english: false, last, open_n: false, word: false, spaced: false });
+            return (Cost { rule: w.long, ..Cost::default() }, Context { rid: before.rid, english: false, last, open_n: false, word: false, spaced: false, edge: Edge::Start });
         }
         let english = arc.kind == Kind::English;
         let glued = if english && before.english { w.glued } else { 0 };
@@ -106,9 +111,11 @@ impl Step<'_> {
         // 短い語 (nef とは の to) は、日本語の打鍵と重なりやすいので安くしない
         let spaced = if english && before.spaced && arc.end as usize >= self.start + 4 { w.spaced_english } else { 0 };
         let pair = -self.pairs.bonus(before.last);
+        // かなの語は last を変えないので、品詞でも式のすぐ後ろか確かめる
+        let on_math = if self.after_math != 0 && before.last == self.tex && matches!(before.rid, NOUN | NUMBER) { self.after_math } else { 0 };
         let word = english && arc.end as usize >= self.start + 3;
-        let after = Context { rid: arc.rid, english, last, open_n: arc.note == Note::OpenN, word, spaced: false };
-        (Cost { word: arc.cost, link: self.row.cost(before.rid), rule: glued + dash - spaced, pair }, after)
+        let after = Context { rid: arc.rid, english, last, open_n: arc.note == Note::OpenN, word, spaced: false, edge: Edge::Start };
+        (Cost { word: arc.cost, link: self.row.cost(before.rid), rule: glued + dash - spaced + on_math, pair }, after)
     }
 }
 
@@ -122,13 +129,15 @@ impl Engine {
         let last = match (arc.surface, &self.extra) {
             (Surface::System(e), _) => self.last_of(arc.kind, plain(&self.dict, e), arc.id, arc.rid),
             (Surface::Extra(e), Some(extra)) => self.last_of(arc.kind, plain(extra, e), arc.id, arc.rid),
-            _ => self.last_of(arc.kind, is_hiragana(&self.surface(arc, keys, start, fixed)), arc.id, arc.rid),
+            // かなだけかを見るのは、日本語の語だけ
+            _ => self.last_of(arc.kind, arc.kind == Kind::Japanese && is_hiragana(&self.surface(arc, keys, start, fixed)), arc.id, arc.rid),
         };
         let pairs = match last {
             Last::Set(id) if arc.kind == Kind::Japanese => self.pairs(id),
             _ => Pairs::default(),
         };
-        Step { arc, mark: mark(arc, keys, start), last, row: self.dict.connections(arc.lid), pairs, start }
+        let after_math = self.math.as_ref().map_or(0, |m| m.after_math(arc, &keys[start..arc.end as usize], || self.surface(arc, keys, start, fixed)));
+        Step { after_math, tex: self.dict.marks.tex, arc, mark: mark(arc, keys, start), last, row: self.dict.connections(arc.lid), pairs, start }
     }
 
     /// 語の並びを置いた後の、左側の文。
@@ -138,7 +147,7 @@ impl Engine {
             let rid = if w.kind == Kind::Space { c.rid } else { w.rid };
             let spaced = w.kind == Kind::Space && (c.word || c.spaced);
             let word = w.kind == Kind::English && w.end >= w.start + 3;
-            Context { rid, english: w.kind == Kind::English, last, open_n: false, word, spaced }
+            Context { rid, english: w.kind == Kind::English, last, open_n: false, word, spaced, edge: Edge::Start }
         })
     }
 

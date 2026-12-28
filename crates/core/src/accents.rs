@@ -1,14 +1,16 @@
 //! 修飾の付いた文字を含む語 (étale、Čech)。打つときは付けずに打ち、候補に付いた形を出す。
 
 use crate::romaji;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]
 pub struct Accents {
     /// 打つ形 (小文字) → 付いた形。
-    forms: HashMap<String, Vec<String>>,
+    forms: BTreeMap<String, Vec<String>>,
     /// 英単語としても読めるようにする、打つ形。ローマ字としても読めるもの (ito) は入れない。
     pub words: Vec<String>,
+    /// 選ばなくても修飾を付ける、打つ形 → 付いた形 (「+étale」と書いた語)。
+    instant: HashMap<String, String>,
 }
 
 /// 修飾を外した文字。最後の文字が、その前のすべての元。
@@ -35,8 +37,13 @@ fn spelled_out(c: char) -> Option<String> {
     })
 }
 
+/// 修飾を外した綴り。外せない文字があれば None。
+pub fn unaccented(word: &str) -> Option<String> {
+    word.chars().map(|c| if c.is_uppercase() { plain(c.to_lowercase().next()?).map(|p| upper(&p)) } else { plain(c) }).collect()
+}
+
 impl Accents {
-    /// 1 行に 1 語。打つ形を別に決めるときは「打つ形<TAB>語」。読めない行は、行番号つきで返す。
+    /// 1 行に 1 語。打つ形を別に決めるときは「打つ形<TAB>語」。頭に + を付けた語は、選ばなくても修飾を付ける。読めない行は、行番号つきで返す。
     pub fn parse(text: &str) -> (Accents, Vec<String>) {
         let (mut all, mut errors) = (Accents::default(), Vec::new());
         for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
@@ -44,6 +51,7 @@ impl Accents {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
+            let (instant, line) = line.strip_prefix('+').map_or((false, line), |rest| (true, rest));
             let (typed, word) = line.split_once('\t').map_or((None, line), |(a, b)| (Some(a.trim()), b.trim()));
             let lower = word.to_lowercase();
             let keys = match typed {
@@ -52,7 +60,12 @@ impl Accents {
             };
             for key in keys {
                 match key.filter(|k| k.len() >= 2 && k.bytes().all(|c| c.is_ascii_alphabetic() || matches!(c, b'-' | b'\''))) {
-                    Some(key) => all.add(key, word),
+                    Some(key) => {
+                        if instant {
+                            all.instant.insert(key.clone(), word.into());
+                        }
+                        all.add(key, word);
+                    }
                     None => errors.push(format!("{} 行目が読めません: {line}", i + 1)),
                 }
             }
@@ -73,6 +86,28 @@ impl Accents {
     /// 打つ形のすべて。
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.forms.keys().map(String::as_str)
+    }
+
+    /// 選ばなくても修飾を付ける語なら、付けた形。ハイフンでつないだ語は、部分ごとに見る (pro-etale → pro-étale)。
+    pub fn instant(&self, typed: &str) -> Option<String> {
+        if self.instant.is_empty() {
+            return None;
+        }
+        let one = |part: &str| {
+            let word = self.instant.get(&part.to_ascii_lowercase())?;
+            Some(if part.starts_with(|c: char| c.is_ascii_uppercase()) { upper(word) } else { word.clone() })
+        };
+        one(typed).or_else(|| {
+            let mut found = false;
+            let part = |p: &str| {
+                let word = p.trim_end_matches(['-', '\'']);
+                let new = one(word);
+                found |= new.is_some();
+                new.map_or(p.to_string(), |w| w + &p[word.len()..])
+            };
+            let joined: String = typed.split_inclusive(['-', '\'']).map(part).collect();
+            found.then_some(joined)
+        })
     }
 
     /// 打った英字の、修飾を付けた形。ハイフンでつないだ語は、部分ごとに見る。大文字で始めたものは、大文字で始める。
@@ -103,6 +138,16 @@ fn upper(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn some_accents_need_no_choice() {
+        let (all, errors) = Accents::parse("+étale\nétalé\nČech\n+Szőkefalvi-Nagy");
+        assert!(errors.is_empty());
+        for (typed, want) in [("etale", Some("étale")), ("Etale", Some("Étale")), ("pro-etale", Some("pro-étale")), ("etales", None), ("cech", None), ("pro-p", None), ("etale's", Some("étale's")), ("Szokefalvi-Nagy", Some("Szőkefalvi-Nagy"))] {
+            assert_eq!(all.instant(typed).as_deref(), want, "{typed}");
+        }
+        assert_eq!(all.forms("etale"), ["étale", "étalé"]);
+    }
 
     #[test]
     fn accents_come_back() {

@@ -5,6 +5,7 @@ use crate::dict::{extra_id, Dict, Lang, Trie};
 use crate::engine::{Engine, Fixed, Kind};
 use crate::pos::{NOUN, NUMBER};
 use crate::symbols::{symbol, symbol_id};
+use crate::weights::Weights;
 use crate::{kana, letters, math, near, romaji};
 use std::collections::BTreeMap;
 
@@ -104,9 +105,13 @@ impl Engine {
             Surface::System(e) => self.dict.japanese_text(e).into_owned(),
             Surface::Extra(e) => self.extra.as_ref().map_or_else(raw, |d| d.japanese_text(e).into_owned()),
             Surface::User(w) => self.user.words[w as usize].text.clone(),
-            Surface::Raw if matches!(arc.note, Note::English | Note::Accented) => {
+            Surface::Raw if matches!(arc.note, Note::English | Note::Accented | Note::Compound | Note::Unknown) => {
                 let raw = raw();
-                self.cased(&raw).unwrap_or(raw)
+                let cased = || matches!(arc.note, Note::English | Note::Accented).then(|| self.cased(&raw)).flatten();
+                // TeX で修飾を付けている (\'etale) なら、二重に付けない
+                let marked = start >= 2 && keys[start - 2] == b'\\' && keys[start - 1].is_ascii_punctuation();
+                let accented = if marked { None } else { self.accents().instant(&raw) };
+                accented.or_else(cased).unwrap_or(raw)
             }
             Surface::Raw => raw(),
             Surface::Kana(c) => kana::hiragana(if c[1] == 0 { &c[..1] } else { &c }),
@@ -122,7 +127,7 @@ impl Engine {
             return None;
         }
         let trie = self.dict.trie(Lang::English);
-        let node = typed.bytes().try_fold(Trie::ROOT, |x, c| trie.child(x, c));
+        let node = trie.find(Trie::ROOT, typed.bytes());
         let texts: Vec<&str> = node.map(|x| trie.entries_at(x).map(|e| self.dict.text(&trie.entries[e as usize])).collect()).unwrap_or_default();
         if let Some(&text) = texts.first() {
             // 打ったとおりの小文字の語もあり、違いが頭の 1 字だけでなければ、別の語 (lvert と lVert)
@@ -138,7 +143,7 @@ impl Engine {
     /// 英語の辞書にある語か (大文字小文字は見ない)。
     pub(crate) fn is_english_word(&self, text: &str) -> bool {
         let trie = self.dict.trie(Lang::English);
-        text.bytes().try_fold(Trie::ROOT, |x, c| trie.child(x, c.to_ascii_lowercase())).is_some_and(|x| trie.entries_at(x).next().is_some())
+        trie.find(Trie::ROOT, text.to_ascii_lowercase().into_bytes()).is_some_and(|x| trie.entries_at(x).next().is_some())
     }
 
     /// 位置 i から始まる語をすべて並べる。limit を越える語は出さない。
@@ -218,10 +223,11 @@ impl Engine {
         if self.math.as_ref().is_some_and(|m| self.tex(m, keys, i, limit, out)) {
             return;
         }
-        let mut counted = Vec::new();
         let mut push = |end: usize, cost: i32, id: u16, kind: Kind, surface: Surface, note: Note| {
             if end <= limit {
-                out.push(Arc { end: end as u32, cost, lid: id, rid: id, kind, surface, id: 0, note });
+                // 数としてつなぐ 1 字 (p進)。前は、ほかの英字と同じ
+                let rid = if note == Note::Count { NUMBER } else { id };
+                out.push(Arc { end: end as u32, cost, lid: id, rid, kind, surface, id: 0, note });
             }
         };
         match c {
@@ -231,31 +237,35 @@ impl Engine {
                 let (id, cost) = symbol_id(c);
                 push(i + 1, cost, id, Kind::Symbol, Surface::Symbol, Note::Symbol);
             }
-            _ => self.english(keys, i, &mut |end, cost, note| {
-                if note == Note::Count {
-                    counted.push((end, cost));
-                } else {
-                    push(end, cost, NOUN, Kind::English, Surface::Raw, note)
-                }
-            }),
-        }
-        // 数としてつなぐ 1 字 (p進)。前は、ほかの英字と同じ
-        for (end, cost) in counted.into_iter().filter(|&(end, _)| end <= limit) {
-            out.push(Arc { end: end as u32, cost, lid: NOUN, rid: NUMBER, kind: Kind::English, surface: Surface::Raw, id: 0, note: Note::Count });
+            _ => self.english(keys, i, &mut |end, cost, note| push(end, cost, NOUN, Kind::English, Surface::Raw, note)),
         }
     }
 
+    /// 英字 1 つから始まる語を、すべて push (終わり, コスト, 出どころ) に渡す。
     fn english(&self, keys: &[u8], i: usize, push: &mut impl FnMut(usize, i32, Note)) {
-        let w = &self.weights;
-        let capital = if keys[i].is_ascii_uppercase() { w.capital } else { 0 };
-        let trie = self.dict.trie(Lang::English);
-        // 英字のつもりで打ったと見て、安くする分
-        let favour = |j: usize| if self.favoured(keys, i, j) { w.delimited } else { 0 };
-        let math = self.math.as_ref();
-        if let Some(m) = math.filter(|_| math::variable(keys, i)) {
+        if let Some(m) = self.math.as_ref().filter(|_| math::variable(keys, i)) {
             push(i + 1, m.weights.variable, Note::Variable);
         }
+        let capital = if keys[i].is_ascii_uppercase() { self.weights.capital } else { 0 };
+        self.dictionary_english(keys, i, capital, push);
+        self.listed_words(keys, i, capital, push);
+        self.unknown_english(keys, i, capital, push);
+    }
 
+    /// 位置 from から読める英語の辞書の語。その終わりと、いちばん安いコスト。短いものから。
+    fn english_ends<'a>(&'a self, keys: &'a [u8], from: usize) -> impl Iterator<Item = (usize, i32)> + 'a {
+        let trie = self.dict.trie(Lang::English);
+        let mut node = Trie::ROOT;
+        let nodes = keys[from..].iter().map_while(move |c| {
+            node = trie.child(node, c.to_ascii_lowercase())?;
+            Some(node)
+        });
+        nodes.enumerate().filter_map(move |(n, node)| Some((from + n + 1, trie.entries[trie.entries_at(node).next()? as usize].cost as i32)))
+    }
+
+    /// 辞書の英単語と、それをつないだ語 (well-defined、welldefined)。
+    fn dictionary_english(&self, keys: &[u8], i: usize, capital: i32, push: &mut impl FnMut(usize, i32, Note)) {
+        let w = &self.weights;
         // (次の部分の始まり, ハイフンなしでつないだか) ごとの、そこまでのいちばん安いコスト。
         // 前から順に 1 度ずつ見る。分け方をすべて試すと、長くつないだ語で計算が終わらなくなる
         let mut parts = BTreeMap::from([((i, false), w.english + capital)]);
@@ -264,19 +274,13 @@ impl Engine {
                 let best = parts.entry(at).or_insert(cost);
                 *best = cost.min(*best);
             };
-            let mut node = Some(Trie::ROOT);
-            let mut j = start;
-            while let Some(&c) = keys.get(j) {
-                node = node.and_then(|x| trie.child(x, c.to_ascii_lowercase()));
-                let Some(x) = node else { break };
-                j += 1;
-                let Some(e) = trie.entries_at(x).next() else { continue };
+            for (j, word) in self.english_ends(keys, start) {
                 let long = j - start >= 4;
                 if bare && !long {
                     continue;
                 }
-                let cost = before + trie.entries[e as usize].cost as i32;
-                push(j, cost + favour(j), if start == i { Note::English } else { Note::Compound });
+                let cost = before + word;
+                push(j, cost + self.favour(keys, i, j), if start == i { Note::English } else { Note::Compound });
                 if keys.get(j) == Some(&b'-') && keys.get(j + 1).is_some_and(u8::is_ascii_alphabetic) {
                     part((j + 1, false), cost);
                 } else if long {
@@ -284,48 +288,24 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// 自分の英単語と、修飾を付けずに打った修飾付きの語 (kunneth)。
+    fn listed_words(&self, keys: &[u8], i: usize, capital: i32, push: &mut impl FnMut(usize, i32, Note)) {
         let own = self.user.english.iter().map(|(word, cost)| (word, *cost, Note::Own));
-        let accented = math.into_iter().flat_map(|m| m.accents.words.iter().map(|word| (word, m.weights.accented, Note::Accented)));
+        let accented = self.math.iter().flat_map(|m| m.accents.words.iter().map(|word| (word, m.weights.accented, Note::Accented)));
         for (word, cost, note) in own.chain(accented) {
             let j = i + word.len();
             if keys.get(i..j).is_some_and(|k| k.eq_ignore_ascii_case(word.as_bytes())) {
-                push(j, w.english + cost + capital + favour(j), note);
+                push(j, self.weights.english + cost + capital + self.favour(keys, i, j), note);
             }
         }
-        // 辞書の英単語として読める、いちばん長い所 (後ろが助詞なら、辞書に無い英字 1 語とは見にくい)
-        let mut known = None;
-        let mut node = Some(Trie::ROOT);
-        for (j, &c) in keys.iter().enumerate().skip(i) {
-            node = node.and_then(|x| trie.child(x, c.to_ascii_lowercase()));
-            let Some(x) = node else { break };
-            if j + 1 - i >= 2 && trie.entries_at(x).next().is_some() {
-                known = Some(j + 1);
-            }
-        }
-        // i より前 (12 字まで) から始まり、i を越えて終わる辞書の英単語の終わり。そこで終わる切れ端は読みにくい (notes の tes)
-        let mut whole = Vec::new();
-        for h in (i.saturating_sub(12)..i).filter(|&h| keys[h..i].iter().all(u8::is_ascii_alphabetic)) {
-            let mut node = Some(Trie::ROOT);
-            for (j, &c) in keys.iter().enumerate().skip(h) {
-                node = node.and_then(|x| trie.child(x, c.to_ascii_lowercase()));
-                let Some(x) = node else { break };
-                if j + 1 > i && trie.entries_at(x).next().is_some() {
-                    whole.push(j + 1);
-                }
-            }
-        }
-        // 前が助詞で、残りが 4 字以上の辞書の英単語になる所 (gasection の section)。後ろが助詞のときと同じく、1 語とは見にくい
-        let mut head = Vec::new();
-        for p in [i + 2, i + 4].into_iter().filter(|&p| keys.get(i..p).is_some_and(particles)) {
-            let mut node = Some(Trie::ROOT);
-            for (j, &c) in keys.iter().enumerate().skip(p) {
-                node = node.and_then(|x| trie.child(x, c.to_ascii_lowercase()));
-                let Some(x) = node else { break };
-                if j + 1 - p >= 4 && trie.entries_at(x).next().is_some() {
-                    head.push(j + 1);
-                }
-            }
-        }
+    }
+
+    /// 辞書に無い英字の列 (LoRA)。どの長さでも読めるが、切り方のおかしいものは高くする。
+    fn unknown_english(&self, keys: &[u8], i: usize, capital: i32, push: &mut impl FnMut(usize, i32, Note)) {
+        let w = &self.weights;
+        let odd = OddEnds::new(self, keys, i);
         let mut j = i;
         let (mut letters, mut before) = (0, letters::START);
         while let Some(&c) = keys.get(j) {
@@ -336,20 +316,53 @@ impl Engine {
             j += 1;
             let (cost, next) = self.letters.next(before, c);
             (letters, before) = (letters + cost, next);
-            let tail = known.is_some_and(|k| k < j && particles(&keys[k..j])) || head.contains(&j);
-            let cost = w.unknown + letters + self.letters.end(before) + capital * 2 + favour(j) + if tail { w.particle_tail } else { 0 }
-                + if whole.contains(&j) { w.fragment } else { 0 };
+            let cost = w.unknown + letters + self.letters.end(before) + capital * 2 + self.favour(keys, i, j) + odd.cost(w, keys, j);
             push(j, cost, Note::Unknown);
-            if let Some(m) = math.filter(|_| j == i + 1 && c.is_ascii_lowercase()) {
+            if let Some(m) = self.math.as_ref().filter(|_| j == i + 1 && c.is_ascii_lowercase()) {
                 push(j, cost + m.weights.letter, Note::Count);
             }
         }
+    }
+
+    /// 英字のつもりで打ったと見て、安くする分。
+    fn favour(&self, keys: &[u8], i: usize, j: usize) -> i32 {
+        if self.favoured(keys, i, j) { self.weights.delimited } else { 0 }
     }
 
     /// 隣の打鍵から、英字のつもりで打ったと見るか。
     pub(crate) fn favoured(&self, keys: &[u8], i: usize, j: usize) -> bool {
         let math = self.math.as_ref();
         (near::delimited(keys, i, j) || math.is_some_and(|m| m.favours(keys, i, j))) && !math.is_some_and(|m| m.disfavours(keys, i, j))
+    }
+}
+
+/// 辞書に無い英字 1 語と見るには、切り方がおかしい終わりの位置。辞書の英単語との重なり方で決める。
+struct OddEnds {
+    /// 始まりから読める、いちばん長い辞書の英単語の終わり。残りが助詞なら、助詞まで含めている (LoRAto)。
+    known: Option<usize>,
+    /// 助詞の後に、4 字以上の辞書の英単語が続く所 (gasection)。
+    after_particle: Vec<usize>,
+    /// 前から始まる辞書の英単語が終わる所。その後ろ半分の切れ端になる (notes の tes)。
+    fragment: Vec<usize>,
+}
+
+impl OddEnds {
+    fn new(engine: &Engine, keys: &[u8], i: usize) -> OddEnds {
+        let ends = |from: usize, least: usize| engine.english_ends(keys, from).map(|e| e.0).filter(move |&j| j >= least);
+        let particles = [i + 2, i + 4].into_iter().filter(|&p| keys.get(i..p).is_some_and(particles));
+        // 前へは 12 字まで見る
+        let heads = (i.saturating_sub(12)..i).filter(|&h| keys[h..i].iter().all(u8::is_ascii_alphabetic));
+        OddEnds {
+            known: ends(i, i + 2).last(),
+            after_particle: particles.flat_map(|p| ends(p, p + 4)).collect(),
+            fragment: heads.flat_map(|h| ends(h, i + 1)).collect(),
+        }
+    }
+
+    /// j で終わる英字の列に足すコスト。
+    fn cost(&self, w: &Weights, keys: &[u8], j: usize) -> i32 {
+        let with_particle = self.known.is_some_and(|k| k < j && particles(&keys[k..j])) || self.after_particle.contains(&j);
+        (if with_particle { w.particle_tail } else { 0 }) + (if self.fragment.contains(&j) { w.fragment } else { 0 })
     }
 }
 

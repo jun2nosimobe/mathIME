@@ -532,6 +532,11 @@ impl Trie<'_> {
         labels.binary_search(&label).ok().map(|i| lo + i as u32)
     }
 
+    /// 節 node から、文字を順にたどった先の節。
+    pub fn find(&self, node: u32, labels: impl IntoIterator<Item = u8>) -> Option<u32> {
+        labels.into_iter().try_fold(node, |n, c| self.child(n, c))
+    }
+
     /// この節で終わる語の番号。コストの安い順。
     pub fn entries_at(&self, node: u32) -> std::ops::Range<u32> {
         self.entry_start[node as usize]..self.entry_start[node as usize + 1]
@@ -552,7 +557,7 @@ impl Trie<'_> {
     }
 
     /// index 番目の語の読み (かなの番号の列)。語の始まりも子の始まりも、節の順に増えるので、二分探索で親へたどる。
-    fn reading(&self, index: u32) -> Vec<u8> {
+    pub(crate) fn reading(&self, index: u32) -> Vec<u8> {
         // 同じ始まりの節が続くとき、語を持つのはその最後の節
         let mut node = self.entry_start.partition_point(|&s| s <= index) - 1;
         let mut key = Vec::new();

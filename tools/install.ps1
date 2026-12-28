@@ -161,6 +161,9 @@ if ($Remove) {
     if ($packaged) {
         New-Item -ItemType Directory -Force (Join-Path $user 'data'), (Join-Path $user 'settings') | Out-Null
         Copy-Item (Join-Path $built 'data\base.dict'), (Join-Path $built 'data\daily.dict') (Join-Path $user 'data')
+        # 0.2.0 までの修飾付きの語の表を、直さずに使っていれば、新しいものに替える (打つだけで修飾が付く + の印は 0.3.0 から)
+        $accents = Join-Path $user 'settings\accents.tsv'
+        if ((Test-Path $accents) -and (Get-FileHash $accents).Hash -eq '547E9E5B827A7E00C4F2C7DEAB78CF83413772ED3E1C8918E6F0878E8BF07269') { Remove-Item $accents }
         # 設定は、まだ無いものだけ置く (直したものを上書きしない)
         Get-ChildItem (Join-Path $built 'settings') -File | Where-Object { -not (Test-Path (Join-Path $user "settings\$($_.Name)")) } | Copy-Item -Destination (Join-Path $user 'settings')
     }

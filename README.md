@@ -37,6 +37,7 @@ Windows 10 / 11 の 64 ビットのアプリで使える。使い方は [docs/�
 | `tests/cases_short.tsv` | 同じ文を普段の打ち方 (si、ti、tu、hu、sha、tya、ji) の打鍵にしたもの。`tools/short_spelling.py` で作る |
 | `tests/cases_daily.tsv` | ふだんの文と語 897。Mozc の回帰テストと評価の文、手で集めた人名・地名・難しい語・慣用句から `mk make-cases` で作った。日常のモードで測る (`MK_MODE=daily`) |
 | `settings/notation.tsv` | 表記の好み (全て・取る・よい)。自分のノートから作った。変えたら辞書を作り直す |
+| `settings/kana.tsv` | 打っている間はひらがなで見せる語 (言う → いう)。Space を押すと漢字から選べる。保存すると効く |
 | `settings/demote.tsv` | 出したくない語。変えたら辞書を作り直す |
 | `settings/nouns.tsv` | どちらのモードでも足す名詞 (1 字だけの え)。変えたら辞書を作り直す |
 | `settings/math/terms.tsv` | 数学のモードだけで足す語。割れていた数学の語、頭に付く字 (余・零・正)、接尾としてしか無い語 (値・体)。`mk add-list` で決めたコスト付き。変えたら辞書を作り直す |
@@ -73,6 +74,7 @@ cargo run --release -p mk-data --example stress           # 本物の辞書で�
 cargo run --release -p mk-data --example stress -- long   # 長くつながった打鍵の時間
 target/release/mk try dgkennnoteigi
 target/release/mk predict kohomo daisuu   # Tab の予測の候補
+target/release/mk foresee -v   # 打っている間に見せる予測の当たる割合 (MK_CASES で文を替える)
 target/release/mk spell grothendik        # つづりを直した形。見本で測るときは mk spell tests/spell.tsv
 python -X utf8 tools/predict_eval.py tests/cases.tsv target/release/mk.exe   # 予測の評価 (答えの順位と、数学の文章に出ない語の割合)
 target/release/mk why x=aniyori x=aにより   # なぜその変換になるか。出てほしい文との差を、語ごとのコストで出す

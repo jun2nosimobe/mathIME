@@ -119,8 +119,6 @@ fn save(engine: &Engine, reading: &str, text: &str) -> Result<()> {
     let same = |l: &&str| !l.starts_with(&format!("{reading}\t{text}\t"));
     let mut lines: Vec<String> = old.lines().filter(same).map(str::to_string).collect();
     lines.push(format!("{reading}\t{text}\t{cost}"));
-    let temp = path.with_extension("tmp");
-    std::fs::write(&temp, lines.join("\n") + "\n")?;
-    std::fs::rename(&temp, &path)?;
+    crate::replace(&path, (lines.join("\n") + "\n").as_bytes())?;
     Ok(())
 }

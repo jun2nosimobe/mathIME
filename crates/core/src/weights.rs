@@ -89,6 +89,8 @@ pub struct MathWeights {
     pub variable: i32,
     /// 修飾付きの語を、付けずに打ったもの (kunneth) のコスト。
     pub accented: i32,
+    /// 式のすぐ後ろの 化 に足すコスト。
+    pub math_ka: i32,
     /// 閉じていない `$` を、ただの記号と読むコスト。
     pub open_math: i32,
     /// 次の 2 つは、規則を使うか。切るのは、効き目を測るとき (mk rules) だけ。
@@ -98,6 +100,6 @@ pub struct MathWeights {
 
 impl Default for MathWeights {
     fn default() -> Self {
-        MathWeights { digits: -1000, letters: 0, letter: -1000, variable: 0, accented: 5000, open_math: 3000, lone_n: true, particles: true }
+        MathWeights { digits: -1000, letters: 0, letter: -1000, variable: 0, accented: 5000, math_ka: 500, open_math: 3000, lone_n: true, particles: true }
     }
 }

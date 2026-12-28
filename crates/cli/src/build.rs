@@ -36,9 +36,12 @@ fn class(line: &str) -> u8 {
 /// | 数学の文章に出ない語を下げる | data/src/counts.tsv | ○ | |
 /// | かなの読みから出る数字を上げる | (adjust.rs) | ○ | |
 /// | 表記の好み | settings/notation.tsv | ○ | ○ |
+/// | 熟語の一部をひらがなにした語を消す | (adjust.rs) | ○ | ○ |
+/// | 数学者の名前 | settings/names.tsv | ○ | |
 /// | 数学の語 | settings/math/terms.tsv | ○ | |
 /// | 足す名詞 | settings/nouns.tsv | ○ | ○ |
 /// | 手で下げる語 | settings/demote.tsv | ○ | ○ |
+/// | 数学で使わないので下げる語 | settings/math/demote.tsv | ○ | |
 /// | 記号の候補 | settings/symbols.tsv | ○ | ○ |
 fn japanese(mut best: Words, features: &[Vec<String>], db: &str, mode: Mode) -> Result<Vec<SourceEntry>> {
     // 語の回数は辞書の元と同じ所に、表記の好みは設定に置く。無ければ、そのまま使う
@@ -56,6 +59,21 @@ fn japanese(mut best: Words, features: &[Vec<String>], db: &str, mode: Mode) -> 
     if let Ok(rules) = std::fs::read_to_string(rules) {
         println!("  表記の好みに合わせた語 {}", adjust::prefer(&mut best, features, &rules)?);
     }
+    println!("  消した語尾の切れ端 {}", adjust::drop_endings(&mut best, features));
+    let dropped = adjust::drop_partly_kana(&mut best, features);
+    println!("  消した交ぜ書き {}", dropped.len());
+    if let Some(path) = std::env::var_os("MK_DROPPED") {
+        std::fs::write(path, dropped.iter().map(|(t, f)| format!("{t}\t{f}\n")).collect::<String>())?;
+    }
+    if mode == Mode::Math {
+        // 数学者の名前。入れないと、名前の半分で切れる (エルハートの定理 が 得るハートの定理)。英語のつづりは、下の english で入れる
+        let names = std::fs::read_to_string(mk_data::names_path(&root())).unwrap_or_default();
+        for name in mk_core::Names::parse(&names).0.japanese {
+            let cost = name.rarity as i64;
+            let slot = best.entry((mk_core::kana::hiragana(&name.key), name.text, NOUN, NOUN)).or_insert(cost);
+            *slot = cost.min(*slot);
+        }
+    }
     let files: &[&str] = if mode == Mode::Math { &["nouns.tsv", "math/terms.tsv"] } else { &["nouns.tsv"] };
     for file in files {
         let words = std::fs::read_to_string(root().join("settings").join(file)).unwrap_or_default();
@@ -69,8 +87,11 @@ fn japanese(mut best: Words, features: &[Vec<String>], db: &str, mode: Mode) -> 
             best.insert((reading.into(), text.into(), id, id), cost.parse()?);
         }
     }
-    if let Ok(rules) = std::fs::read_to_string(root().join("settings/demote.tsv")) {
-        println!("  手で下げた語 {}", adjust::lower(&mut best, &rules)?);
+    let files: &[&str] = if mode == Mode::Math { &["demote.tsv", "math/demote.tsv"] } else { &["demote.tsv"] };
+    for file in files {
+        if let Ok(rules) = std::fs::read_to_string(root().join("settings").join(file)) {
+            println!("  手で下げた語 {} ({file})", adjust::lower(&mut best, &rules).map_err(|e| format!("{file}: {e}"))?);
+        }
     }
     if let Ok(rules) = std::fs::read_to_string(root().join("settings/symbols.tsv")) {
         println!("  足した記号 {}", adjust::symbols(&mut best, features, NOUN, &rules)?);
@@ -115,7 +136,16 @@ fn english(db: &str, mode: Mode) -> Result<Vec<SourceEntry>> {
         let reading = word.to_ascii_lowercase();
         let base = own.unwrap_or(ENGLISH_WORD);
         let cost = cheapest.get(&reading).map_or(base, |&c| base.min(c - 1));
+        cheapest.insert(reading.clone(), cost);
         english.push(SourceEntry { reading, text: word.into(), cost, lid: NOUN, rid: NOUN });
+    }
+    // 辞書に無い名前 (予測で先に出すもの)。かなに読めるもの (tate) は、日本語の邪魔になるので入れない
+    let names = std::fs::read_to_string(mk_data::names_path(&root())).unwrap_or_default();
+    for name in mk_core::Names::parse(&names).0.english {
+        let reading = name.text.to_ascii_lowercase();
+        if !cheapest.contains_key(&reading) && mk_core::romaji::reading(&reading).is_none() {
+            english.push(SourceEntry { reading, text: name.text, cost: name.rarity as i16, lid: NOUN, rid: NOUN });
+        }
     }
     Ok(english)
 }
@@ -315,9 +345,9 @@ pub fn run(args: &[String]) -> Result<()> {
         };
         let out = mk_data::dict_path(&root(), mode);
         std::fs::create_dir_all(out.parent().unwrap())?;
-        mk_data::replace_dict(&out, &bytes)?;
+        mk_data::replace(&out, &bytes)?;
         if let Some(extra) = extra {
-            mk_data::replace_dict(&mk_data::wiki_path(&root()), &extra)?;
+            mk_data::replace(&mk_data::wiki_path(&root()), &extra)?;
         }
         println!("  {} ({:.1} MB)", out.display(), bytes.len() as f64 / 1e6);
     }

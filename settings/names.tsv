@@ -1,0 +1,743 @@
+# 予測 (Tab と、打っている間の窓) で、ふつうの語より先に出す名前。数学のモードだけ。予測には、保存するとすぐ効く
+# 英語のつづり <TAB> 出やすさ <TAB> 日本語の表記 <TAB> 読み。後ろの欄ほど省ける (カタカナなら、読みは要らない)
+# 出やすさは、小さいほど先に出る (Hilbert 4070、Weil 5200、まれな名前 6000)。空なら 6000。はじめの値は arXiv の要旨での多さから決めた
+# é などの修飾は付けずに書く (accents.tsv で付く)
+# mk build-dict で変換の辞書にも入る (日本語は全部、英語は辞書に無いものだけ)。変換だけで強くしたい名前は math/terms.tsv に書く
+
+# 数学者など
+Abel		アーベル
+Adams	5750	アダムス
+Ahlfors	5340	アールフォルス
+Airy	5680	エアリー
+Albanese	5370	アルバネーゼ
+Alexander	5200	アレクサンダー
+Alexandroff		アレクサンドロフ
+Amitsur
+Ampere		アンペール
+Andre		アンドレ
+Anosov	5440	アノソフ
+Apery		アペリー
+Apollonius		アポロニウス
+Arakelov	5910	アラケロフ
+Archimedes	5700	アルキメデス
+Arnold	5680	アーノルド
+Artin	4700	アルティン
+Arthur		アーサー
+Arzela		アルツェラ
+Ascoli		アスコリ
+Atiyah		アティヤ
+Auslander	5470	アウスランダー
+Azumaya		東屋	あずまや
+Baer	5570	ベーア
+Baire	5400	ベール
+Baker	5240	ベイカー
+Banach	4320	バナッハ
+Barr		バー
+Bass		バス
+Batalin		バタリン
+Batyrev		バティレフ
+Baxter		バクスター
+Bayes	5400	ベイズ
+Beck		ベック
+Beilinson		ベイリンソン
+Beltrami		ベルトラミ
+Berezin	5820	ベレジン
+Berger	5470	ベルジェ
+Bergman	4670	ベルグマン
+Berkovich	5910	ベルコヴィッチ
+Bernoulli	4860	ベルヌーイ
+Bernstein	5150	ベルンシュタイン
+Berthelot
+Bessel	5040	ベッセル
+Betti	4960	ベッチ
+Beurling	5620	ブーリング
+Bezout	5300	ベズー
+Bhatt		バット
+Bhargava		バルガヴァ
+Bianchi	5910	ビアンキ
+Birch		バーチ
+Birkhoff	5110	バーコフ
+Bismut	5150	ビスム
+Blaschke	5570	ブラシュケ
+Bloch	5370	ブロッホ
+Bochner	5340	ボホナー
+Bogomolov	5110	ボゴモロフ
+Bohr	5300	ボーア
+Boltzmann	5150	ボルツマン
+Bolzano		ボルツァーノ
+Bombieri		ボンビエリ
+Bonnet	5910	ボンネ
+Boole		ブール
+Borcherds		ボーチャーズ
+Borel	4680	ボレル
+Borsuk		ボルスク
+Bott	5750	ボット
+Bourbaki		ブルバキ
+Bourgain	5050	ブルガン
+Bousfield		ブースフィールド
+Brauer	5040	ブラウアー
+Breuil		ブルイユ
+Bridgeland	5910	ブリッジランド
+Brieskorn		ブリースコルン
+Brouwer	5910	ブラウワー
+Brown	5300	ブラウン
+Bruhat	5470	ブリュア
+Bruns		ブルンス
+Burnside	5910	バーンサイド
+Calabi	4910	カラビ
+Calderon		カルデロン
+Calkin	5820	カルキン
+Cantor	4990	カントール
+Caratheodory		カラテオドリ
+Carleman	5570	カーレマン
+Carleson	5180	カルレソン
+Carlitz	5570	カーリッツ
+Cartan	4940	カルタン
+Cartier	5440	カルティエ
+Casimir	5910	カシミール
+Casson		キャッソン
+Castelnuovo		カステルヌオヴォ
+Catalan	5090	カタラン
+Cauchy	4860	コーシー
+Cayley	4890	ケイリー
+Cech	5000	チェック
+Cesaro		チェザロ
+Chebotarev		チェボタレフ
+Chebyshev	5090	チェビシェフ
+Cheeger	5680	チーガー
+Chern	4880	チャーン
+Cherednik		チェレドニク
+Chevalley	5910	シュヴァレー
+Chow	5280	チャウ
+Christoffel	5820	クリストッフェル
+Church		チャーチ
+Clairaut		クレロー
+Clausen	5600	クラウゼン
+Clifford	4690	クリフォード
+Cohen	5470	コーエン
+Coleman		コールマン
+Colmez
+Connes	5750	コンヌ
+Conway	5680	コンウェイ
+Coates		コーツ
+Coulomb	5130	クーロン
+Courant	5300	クーラント
+Cousin		クザン
+Coxeter	4850	コクセター
+Cramer	5400	クラメル
+Cremona		クレモナ
+Darboux		ダルブー
+Davenport	5820	ダヴェンポート
+Dedekind	5680	デデキント
+Dehn		デーン
+Deligne	5340	ドリーニュ
+Demailly
+Demazure	5520
+Deninger		デニンガー
+Descartes		デカルト
+Dieudonne		デュドネ
+Diophantus		ディオファントス
+Dirac	4770	ディラック
+Dirichlet	4150	ディリクレ
+Dixmier		ディキシミエ
+Dolbeault	5820	ドルボー
+Dold	5750	ドルド
+Donaldson		ドナルドソン
+Doob		ドゥーブ
+Drinfeld	5070	ドリンフェルト
+Duistermaat
+Dunford		ダンフォード
+Dwork		ドゥワーク
+Dynkin	5240	ディンキン
+Eckmann		エックマン
+Efimov		エフィモフ
+Egorov		エゴロフ
+Ehresmann		エーレスマン
+Ehrhart	5300	エルハート
+Eilenberg	5200	アイレンバーグ
+Einstein	4610	アインシュタイン
+Eisenbud		アイゼンバッド
+Eisenstein	5090	アイゼンシュタイン
+Eratosthenes		エラトステネス
+Erdos	4900	エルデシュ
+Etingof
+Euclid	5400	ユークリッド
+Euler	4140	オイラー
+Faltings	5200	ファルティングス
+Fano	4800	ファノ
+Farey	5750	ファレイ
+Fargues		ファルグ
+Fatou	5470	ファトゥ
+Fedder		フェダー
+Fejer		フェイエール
+Fermat	5220	フェルマー
+Fermi		フェルミ
+Feynman	5570	ファインマン
+Fibonacci	4900	フィボナッチ
+Fields		フィールズ
+Finsler	5240	フィンスラー
+Fischer	5820	フィッシャー
+Fisher	5010	フィッシャー
+Fitting		フィッティング
+Floer	5220	フレアー
+Fock	5130	フォック
+Fontaine	5300	フォンテーヌ
+Fourier	3990	フーリエ
+Fraenkel		フレンケル
+Frattini	5820	フラッティーニ
+Frechet	5000	フレシェ
+Fredholm	5400	フレドホルム
+Freed		フリード
+Freudenthal	5910	フロイデンタール
+Freyd		フレイド
+Friedrichs	5620
+Frobenius	4350	フロベニウス
+Frolicher
+Fubini	5750	フビニ
+Fuchs	5500	フックス
+Fujita	5820	藤田	ふじた
+Fukaya	5750	深谷	ふかや
+Fulton		フルトン
+Furstenberg	5470	フルステンバーグ
+Gabber		ガバー
+Gabriel	5620	ガブリエル
+Gaitsgory
+Galerkin	4690	ガラーキン
+Galois	4500	ガロア
+Gauss	4810	ガウス
+Gelfand	5750	ゲルファント
+Gentzen		ゲンツェン
+Getzler
+Gieseker	5910
+Ginzburg		ギンツブルグ
+Girard	5910	ジラール
+Giraud
+Godel	5200	ゲーデル
+Godement	5700	ゴドマン
+Goldbach		ゴールドバッハ
+Goodwillie		グッドウィリー
+Goppa	5750	ゴッパ
+Gorenstein	4690	ゴレンシュタイン
+Goursat		グルサ
+Grassmann	5910	グラスマン
+Green	4590	グリーン
+Griffiths	5750	グリフィス
+Grobner	5000	グレブナー
+Gromov	4960	グロモフ
+Gronwall		グロンウォール
+Gross	5470	グロス
+Grothendieck	4970	グロタンディーク
+Gysin		ギシン
+Haag		ハーグ
+Haagerup	5680
+Haar	5070	ハール
+Hadamard	4840	アダマール
+Hahn	5820	ハーン
+Hall	5400	ホール
+Hamilton	4880	ハミルトン
+Hankel	5150	ハンケル
+Hardy	4550	ハーディ
+Harish-Chandra	5620	ハリシュチャンドラ
+Hartogs		ハルトークス
+Hartshorne		ハーツホーン
+Hasse	5200	ハッセ
+Hatcher		ハッチャー
+Haugseng
+Hausdorff	4420	ハウスドルフ
+Heaviside		ヘヴィサイド
+Hecke	4970	ヘッケ
+Heegaard	5910	ヘーガード
+Heegner	5820	ヘーグナー
+Heine		ハイネ
+Heisenberg	4900	ハイゼンベルク
+Hensel	5400	ヘンゼル
+Hermite	5300	エルミート
+Hesse		ヘッセ
+Heyting	5680	ハイティング
+Hida		肥田	ひだ
+Higgs	5040	ヒッグス
+Hilbert	4070	ヒルベルト
+Hille		ヒレ
+Hinich
+Hironaka		広中	ひろなか
+Hirzebruch	5750	ヒルツェブルフ
+Hitchin	5400	ヒッチン
+Hochschild	5750	ホッホシルト
+Hodge	4580	ホッジ
+Holder	5000	ヘルダー
+Honda		本田	ほんだ
+Hopf	4510	ホップ
+Hopkins		ホプキンス
+Hormander		ヘルマンダー
+Hovey
+Hurewicz	5820	フレヴィッツ
+Hurwitz	5470	フルヴィッツ
+Huybrechts
+Igusa	5470	井草	いぐさ
+Iitaka		飯高	いいたか
+Illusie		イリュージー
+Ising	4960	イジング
+Ito	5000	伊藤	いとう
+Iwahori		岩堀	いわほり
+Iwasawa	5400	岩澤	いわさわ
+Iwaniec	5820
+Jacobi	4650	ヤコビ
+Jacobson		ジャコブソン
+Jacquet		ジャケ
+Jensen		イェンセン
+Jones	5300	ジョーンズ
+Jordan	4820	ジョルダン
+Joyal
+Julia	5570	ジュリア
+Kac	5240	カッツ
+Kadison	5750	カディソン
+Kahler	4700	ケーラー
+Kakutani		角谷	かくたに
+Kaluza		カルツァ
+Kan	5520	カン
+Kantorovich	5680	カントロヴィチ
+Kaplansky	5680	カプランスキー
+Kapranov		カプラノフ
+Kashiwara	5910	柏原	かしわら
+Kasparov		カスパロフ
+Kato	5300	加藤	かとう
+Katz	5620	カッツ
+Kawamata		川又	かわまた
+Kazhdan	5400	カジュダン
+Keller	5470	ケラー
+Kelly	5910	ケリー
+Khovanov	5620	ホバノフ
+Killing	4940	キリング
+Kirillov		キリロフ
+Kirwan		カーワン
+Kisin	5300	キシン
+Klein	5400	クライン
+Kleiman		クライマン
+Kloosterman	5520	クルースターマン
+Knuth		クヌース
+Kobayashi	5620	小林	こばやし
+Kodaira	5520	小平	こだいら
+Kohn		コーン
+Kolmogorov	5130	コルモゴロフ
+Kollar		コラー
+Kontsevich		コンツェビッチ
+Koszul	5520	コシュール
+Kostant		コスタント
+Kottwitz
+Kozlov	5680	コズロフ
+Krasner		クラスナー
+Krein		クレイン
+Kripke		クリプキ
+Kronecker	5750	クロネッカー
+Krull	5910	クルル
+Kubota		久保田	くぼた
+Kummer	5110	クンマー
+Kunneth	5300	キュネット
+Kuranishi		倉西	くらにし
+Kuratowski		クラトフスキー
+Lagrange	4880	ラグランジュ
+Laguerre	5370	ラゲール
+Lambert	5750	ランベルト
+Landau	4890	ランダウ
+Lang	5820	ラング
+Langevin	4970	ランジュバン
+Langlands	5280	ラングランズ
+Laplace	4620	ラプラス
+Laumon		ローモン
+Laurent	5070	ローラン
+Lawvere	5600	ローヴェア
+Lazard		ラザール
+Lebesgue	4760	ルベーグ
+Lefschetz	4930	レフシェッツ
+Legendre	5300	ルジャンドル
+Leibniz	5520	ライプニッツ
+Leray	5570	ルレイ
+Levi	5500	レヴィ
+Levi-Civita	5910	レヴィチヴィタ
+Levy	4900	レヴィ
+Lichtenbaum		リヒテンバウム
+Lie	3850	リー
+Lindelof	5400	リンデレーフ
+Lindemann		リンデマン
+Lindstrom
+Liouville	4830	リウヴィル
+Lipschitz	4120	リプシッツ
+Littlewood	5400	リトルウッド
+Loday
+Lorentz	5050	ローレンツ
+Lowenheim	5700	レーヴェンハイム
+Lubin		ルビン
+Lurie	5300	ルーリー
+Lusztig	5570	ルスティック
+Lyapunov	4520	リャプノフ
+Lyndon		リンドン
+Maass	5910	マース
+Macaulay	5400	マコーレー
+Macdonald	5910	マクドナルド
+Mackey	5910	マッキー
+MacLane		マックレーン
+Mahler	5820	マーラー
+Malgrange		マルグランジュ
+Mandelbrot	5820	マンデルブロ
+Manin	5750	マニン
+Margulis		マルグリス
+Markov	4310	マルコフ
+Maslov		マスロフ
+Matsumura		松村	まつむら
+Mathieu		マシュー
+Maurer	5500	マウラー
+Maxwell	4940	マクスウェル
+Mayer	5400	マイヤー
+Mazur		メイザー
+McKay	5820	マッカイ
+Mellin		メリン
+Menger	5680	メンガー
+Mersenne	5500	メルセンヌ
+Mertens		メルテンス
+Milne	5300	ミルン
+Milnor	5370	ミルナー
+Minkowski	4930	ミンコフスキー
+Mirzakhani		ミルザハニ
+Mittag-Leffler		ミッタクレフラー
+Miyaoka		宮岡	みやおか
+Mobius	5100	メビウス
+Mochizuki		望月	もちづき
+Moishezon	5910	モアシェゾン
+Monge	5520	モンジュ
+Montel		モンテル
+Moody	5520	ムーディ
+Moore	5520	ムーア
+Mordell	5300	モーデル
+Mori	5570	森	もり
+Morita	5050	森田	もりた
+Morse	4600	モース
+Moser	5440	モーザー
+Moufang	5910	ムーファン
+Moulton
+Mukai	5200	向井	むかい
+Mumford	5300	マンフォード
+Myers		マイヤーズ
+Nagata	5300	永田	ながた
+Nakai	5300	中井	なかい
+Nakajima		中島	なかじま
+Nakano		中野	なかの
+Nakayama	5680	中山	なかやま
+Napier		ネイピア
+Nash	4850	ナッシュ
+Neron	5300	ネロン
+Neukirch		ノイキルヒ
+Neumann	4600	ノイマン
+Nevanlinna	5680	ネヴァンリンナ
+Newlander		ニューランダー
+Newton	4620	ニュートン
+Nielsen	5820	ニールセン
+Nijenhuis	5750	ナイエンハイス
+Nikodym	5400	ニコディム
+Nirenberg	5680	ニーレンバーグ
+Nisnevich		ニスネヴィッチ
+Noether	5680	ネーター
+Novikov	5620	ノヴィコフ
+Oka	5340	岡	おか
+Ore		オーレ
+Orlicz	5240	オルリッチ
+Orlov		オルロフ
+Osgood		オズグッド
+Ostrowski		オストロフスキー
+Pade		パデ
+Painleve	5400	パンルヴェ
+Paley	5400	ペイリー
+Palais
+Parseval	5910	パーセバル
+Pascal	5500	パスカル
+Pauli	5440	パウリ
+Peano	5400	ペアノ
+Peirce		パース
+Pell	5570	ペル
+Perelman		ペレルマン
+Perron	5750	ペロン
+Petersson		ペーターソン
+Petrov		ペトロフ
+Peter-Weyl		ペーターワイル
+Pfaff		パフ
+Picard	5000	ピカール
+Plancherel	5620	プランシュレル
+Plateau		プラトー
+Plucker	5400	プリュッカー
+Pochhammer		ポッホハマー
+Poincare	4700	ポアンカレ
+Poisson	4340	ポアソン
+Pontryagin	5750	ポントリャーギン
+Postnikov	5500	ポストニコフ
+Prasad		プラサド
+Prym	5910	プリム
+Puiseux		ピュイズー
+Pythagoras		ピタゴラス
+Quillen	5680	キレン
+Rademacher	5520	ラーデマッヘル
+Radon	5280	ラドン
+Ramanujan	5070	ラマヌジャン
+Ramsey	4820	ラムゼー
+Rankin		ランキン
+Rayleigh	5180	レイリー
+Raynaud	5750	レイノー
+Reeb	5470	レーブ
+Reedy		リーディ
+Rees	5570	リース
+Reidemeister	5470	ライデマイスター
+Rellich		レリッヒ
+Rezk
+Ribet		リベット
+Riccati	5000	リッカチ
+Ricci	4420	リッチ
+Riemann	4550	リーマン
+Riesz	4550	リース
+Rinehart	5620
+Roch		ロッホ
+Rolle		ロル
+Rosenlicht
+Rouche		ルーシェ
+Rudin		ルーディン
+Russell		ラッセル
+Saito	5820	斎藤	さいとう
+Samelson
+Samuel		サミュエル
+Sard		サード
+Satake	5910	佐武	さたけ
+Sato	5820	佐藤	さとう
+Schanuel		シャヌエル
+Schapira		シャピラ
+Schauder	5470	シャウダー
+Schmidt	5440	シュミット
+Scholze	5300	ショルツェ
+Schottky		ショットキー
+Schreier	5820	シュライアー
+Schroder	5500	シュレーダー
+Schrodinger	4900	シュレーディンガー
+Schubert	5050	シューベルト
+Schur	4830	シューア
+Schwartz	5440	シュワルツ
+Schwarz	5040	シュワルツ
+Schwinger		シュウィンガー
+Segal		シーガル
+Segre	5820	セグレ
+Seiberg		サイバーグ
+Seifert	5910	ザイフェルト
+Selberg	5750	セルバーグ
+Selmer	5370	セルマー
+Serre	5110	セール
+Seshadri	5620	セシャドリ
+Severi		セヴェリ
+Shafarevich	5910	シャファレヴィッチ
+Shannon	5820	シャノン
+Shimura	5340	志村	しむら
+Siegel	5240	ジーゲル
+Sierpinski		シェルピンスキー
+Simons		サイモンズ
+Simpson	5440	シンプソン
+Singer		シンガー
+Skolem		スコーレム
+Smale		スメイル
+Smith	5440	スミス
+Snaith
+Sobolev	4150	ソボレフ
+Soergel		ゼルゲル
+Specht		シュペヒト
+Spencer		スペンサー
+Spivak		スピヴァック
+Stallings
+Stasheff		スタシェフ
+Steenrod	5820	スティーンロッド
+Stein	4840	シュタイン
+Steinberg	5050	スタインバーグ
+Steiner	5280	シュタイナー
+Steinitz		シュタイニッツ
+Stiefel	5910	シュティーフェル
+Stieltjes	5300	スティルチェス
+Stirling	5910	スターリング
+Stokes	4400	ストークス
+Stone	5100	ストーン
+Strominger		ストロミンジャー
+Sturm	5520	スツルム
+Sullivan		サリヴァン
+Swan		スワン
+Swinnerton-Dyer		スウィンナートンダイアー
+Sylow	5220	シロー
+Sylvester	5440	シルヴェスター
+Takagi	5820	高木	たかぎ
+Takesaki		竹崎	たけさき
+Tamagawa		玉河	たまがわ
+Taniyama	5600	谷山	たにやま
+Tannaka	5500	淡中	たんなか
+Tarski		タルスキ
+Tate	5130	テイト
+Thales	6000	タレス
+Tauber		タウバー
+Taylor	4880	テイラー
+Teichmuller	5100	タイヒミュラー
+Thom	5910	トム
+Thomason		トマソン
+Thurston	5440	サーストン
+Tietze		ティーツェ
+Tits	5680	ティッツ
+Toda	5570	戸田	とだ
+Toen		トエン
+Toeplitz	4700	テプリッツ
+Tomita	5400	冨田	とみた
+Tonelli		トネリ
+Torelli	5570	トレリ
+Totaro		トタロ
+Triebel		トリーベル
+Tsen	5200	ツェン
+Turing	5820	チューリング
+Turan	5300	トゥラーン
+Tychonoff	5820	チコノフ
+Tyurin		チューリン
+Uhlenbeck	5750	ウーレンベック
+Ulam		ウラム
+Urysohn	5400	ウリゾーン
+Vandermonde	5910	ヴァンデルモンド
+Verdier	5400	ヴェルディエ
+Verlinde	5750	ヴェルリンデ
+Verma	5500	ヴァーマ
+Veronese	5910	ヴェロネーゼ
+Vietoris		ヴィートリス
+Vinogradov		ヴィノグラードフ
+Virasoro	5750	ヴィラソロ
+Vitali	5500	ヴィタリ
+Voevodsky	5300	ヴォエヴォドスキー
+Voisin		ヴォワザン
+Vojta	5910	ヴォイタ
+Volterra	5040	ヴォルテラ
+Voronoi	5820	ボロノイ
+Waldhausen		ワルトハウゼン
+Waldspurger
+Wedderburn		ウェダーバーン
+Weibel		ワイベル
+Weierstrass	5570	ワイエルシュトラス
+Weil	5200	ヴェイユ
+Weinstein	5820	ワインシュタイン
+Weitzenbock		ヴァイツェンベック
+Wess		ヴェス
+Weyl	4660	ワイル
+Whitehead		ホワイトヘッド
+Whitney	5370	ホイットニー
+Whittaker	5400	ホイッテーカー
+Wick		ウィック
+Wiener	5130	ウィーナー
+Wigner	5680	ウィグナー
+Wiles	5400	ワイルズ
+Wilson	5680	ウィルソン
+Witt	5240	ヴィット
+Witten	5570	ウィッテン
+Wronski		ロンスキー
+Yamabe	5620	山辺	やまべ
+Yau	4930	ヤウ
+Yekutieli
+Yoneda	5000	米田	よねだ
+Yosida	5820	吉田	よしだ
+Young	5070	ヤング
+Yukawa		湯川	ゆかわ
+Zagier	5620	ザギエ
+Zariski	5820	ザリスキ
+Zassenhaus		ツァッセンハウス
+Zelmanov		ゼルマノフ
+Zermelo	5600	ツェルメロ
+Zorn	5200	ツォルン
+Zygmund	5240	ジグムント
+
+# 2 人以上の名前
+Artin-Rees		アルティンリース
+Artin-Schreier		アルティンシュライアー
+Atiyah-Bott		アティヤボット
+Atiyah-Singer		アティヤシンガー
+Auslander-Reiten	5910	アウスランダーライテン
+Ax-Kochen
+Baker-Campbell-Hausdorff
+Barr-Beck		バーベック
+Batalin-Vilkovisky	5910	バタリンヴィルコヴィスキー
+Bernstein-Gelfand-Gelfand
+Birch-Swinnerton-Dyer
+Bolzano-Weierstrass		ボルツァーノワイエルシュトラス
+Borel-Cantelli		ボレルカンテリ
+Borel-Moore		ボレルムーア
+Borel-Weil		ボレルヴェイユ
+Borel-Weil-Bott		ボレルヴェイユボット
+Bruhat-Tits		ブリュアティッツ
+Calabi-Yau	4880	カラビヤウ
+Cauchy-Riemann		コーシーリーマン
+Cauchy-Schwarz		コーシーシュワルツ
+Cayley-Hamilton		ケイリーハミルトン
+Chern-Simons		チャーンサイモンズ
+Chern-Weil		チャーンヴェイユ
+Chevalley-Eilenberg		シュヴァレーアイレンバーグ
+Clebsch-Gordan		クレプシュゴルダン
+Cohen-Macaulay	5520	コーエンマコーレー
+Deligne-Mumford	5910	ドリーニュマンフォード
+Dold-Kan		ドルドカン
+Duistermaat-Heckman
+Eilenberg-MacLane		アイレンバーグマックレーン
+Eilenberg-Moore		アイレンバーグムーア
+Eilenberg-Steenrod		アイレンバーグスティーンロッド
+Euler-Lagrange		オイラーラグランジュ
+Fargues-Fontaine		ファルグフォンテーヌ
+Feynman-Kac		ファインマンカッツ
+Fourier-Mukai	5910	フーリエ向井	ふーりえむかい
+Gauss-Bonnet		ガウスボンネ
+Gauss-Manin		ガウスマニン
+Gelfand-Naimark		ゲルファントナイマルク
+Gram-Schmidt		グラムシュミット
+Gromov-Hausdorff	5680	グロモフハウスドルフ
+Gromov-Witten	5910	グロモフウィッテン
+Grothendieck-Riemann-Roch		グロタンディークリーマンロッホ
+Hahn-Banach		ハーンバナッハ
+Hardy-Littlewood		ハーディリトルウッド
+Harder-Narasimhan		ハーダーナラシンハン
+Hausdorff-Young		ハウスドルフヤング
+Heine-Borel		ハイネボレル
+Hilbert-Schmidt	5750	ヒルベルトシュミット
+Hirzebruch-Riemann-Roch		ヒルツェブルフリーマンロッホ
+Hodge-Tate		ホッジテイト
+Jordan-Holder		ジョルダンヘルダー
+Kac-Moody	5520	カッツムーディ
+Kazhdan-Lusztig		カジュダンルスティック
+Knizhnik-Zamolodchikov
+Kodaira-Spencer		小平スペンサー	こだいらすぺんさー
+Koszul-Tate		コシュールテイト
+Krull-Schmidt		クルルシュミット
+Kullback-Leibler	5910	カルバックライブラー
+Laplace-Beltrami	5750	ラプラスベルトラミ
+Lubin-Tate		ルビンテイト
+Lyndon-Hochschild-Serre
+Maurer-Cartan		マウラーカルタン
+Mayer-Vietoris		マイヤーヴィートリス
+Monge-Ampere	5910	モンジュアンペール
+Mordell-Weil		モーデルヴェイユ
+Navier-Stokes	4670	ナヴィエストークス
+Neron-Severi		ネロンセヴェリ
+Neron-Tate		ネロンテイト
+Newton-Raphson		ニュートンラフソン
+Paley-Wiener		ペイリーウィーナー
+Perron-Frobenius		ペロンフロベニウス
+Poincare-Birkhoff-Witt		ポアンカレバーコフヴィット
+Quillen-Suslin		キレンススリン
+Radon-Nikodym		ラドンニコディム
+Riemann-Hilbert	5820	リーマンヒルベルト
+Riemann-Hurwitz		リーマンフルヴィッツ
+Riemann-Lebesgue		リーマンルベーグ
+Riemann-Roch	5820	リーマンロッホ
+Riemann-Stieltjes		リーマンスティルチェス
+Riesz-Markov-Kakutani
+Seiberg-Witten	5910	サイバーグウィッテン
+Serre-Swan		セールスワン
+Serre-Tate		セールテイト
+Stiefel-Whitney		シュティーフェルホイットニー
+Stone-Cech		ストーンチェック
+Stone-Weierstrass		ストーンワイエルシュトラス
+Sturm-Liouville		スツルムリウヴィル
+Taniyama-Shimura		谷山志村	たにやましむら
+Weil-Petersson	5620	ヴェイユペーターソン
+Weil-Deligne		ヴェイユドリーニュ
+Wess-Zumino-Witten
+Yang-Baxter		ヤンバクスター
+Yang-Mills	5570	ヤンミルズ
+Zermelo-Fraenkel		ツェルメロフレンケル

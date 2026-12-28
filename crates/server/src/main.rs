@@ -101,8 +101,8 @@ impl Client {
         let preview = self.session.preview(&engine, PREVIEW);
         self.engine = self.session.is_composing().then_some(engine);
         let content = match out.candidates.take() {
-            Some((list, at)) => popup::Content { list, at: Some(at), raw: preview.raw },
-            None => popup::Content { list: preview.list, at: None, raw: preview.raw },
+            Some((list, at)) => popup::Content { list, at: Some(at), raw: preview.raw, ahead: String::new(), full: preview.full },
+            None => popup::Content { list: preview.list, at: None, raw: preview.raw, ahead: if self.shared.ahead() { preview.ahead } else { String::new() }, full: preview.full },
         };
         let candidates = content != popup::Content::default();
         if candidates {

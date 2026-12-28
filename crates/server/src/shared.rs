@@ -4,9 +4,10 @@
 use crate::keys::{self, Keymap};
 use mk_core::{Engine, Mode};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime};
-use windows::core::{w, HSTRING};
+use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::Registry::{RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ};
 use windows::Win32::Storage::FileSystem::{FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE};
@@ -30,6 +31,8 @@ pub struct Shared {
     root: PathBuf,
     engines: RwLock<Engines>,
     mode: Mutex<Mode>,
+    /// 打っている間に、予測を窓に見せるか。
+    ahead: AtomicBool,
     keymap: RwLock<Arc<Keymap>>,
     /// いま使っているファイルの日付。読み直している間は、ほかのスレッドを待たせる。
     loaded: Mutex<Stamp>,
@@ -52,7 +55,8 @@ impl Shared {
         };
         let keymap = RwLock::new(Arc::new(keymap));
         let mode = Mutex::new(mode);
-        Ok(Arc::new(Shared { root, engines, mode, keymap, loaded, error: Mutex::new(error), listener: Mutex::default() }))
+        let ahead = AtomicBool::new(fixed_mode().is_some() || saved(w!("Ahead")) != "off");
+        Ok(Arc::new(Shared { root, engines, mode, ahead, keymap, loaded, error: Mutex::new(error), listener: Mutex::default() }))
     }
 
     pub fn root(&self) -> &Path {
@@ -118,6 +122,18 @@ impl Shared {
             self.daily();
         }
         self.tell();
+    }
+
+    pub fn ahead(&self) -> bool {
+        self.ahead.load(Ordering::Relaxed)
+    }
+
+    /// 予測を窓に見せるかを替えて、覚えておく。
+    pub fn set_ahead(&self, on: bool) {
+        self.ahead.store(on, Ordering::Relaxed);
+        if fixed_mode().is_none() {
+            save(w!("Ahead"), if on { "on" } else { "off" });
+        }
     }
 
     fn tell(&self) {
@@ -241,18 +257,29 @@ fn fixed_mode() -> Option<Mode> {
 
 /// 前に使っていたモード。覚えていなければ数学。
 fn saved_mode() -> Mode {
+    if saved(w!("Mode")) == "daily" { Mode::Daily } else { Mode::Math }
+}
+
+/// HKCU\Software\mathIME に覚えた値。無ければ空。
+fn saved(name: PCWSTR) -> String {
     let mut text = [0u16; 16];
     let mut size = (text.len() * 2) as u32;
-    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\mathIME"), w!("Mode"), RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)) };
-    let daily = read.is_ok() && String::from_utf16_lossy(&text).trim_end_matches('\0') == "daily";
-    if daily { Mode::Daily } else { Mode::Math }
+    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\mathIME"), name, RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)) };
+    if read.is_err() {
+        return String::new();
+    }
+    String::from_utf16_lossy(&text).trim_end_matches('\0').to_string()
 }
 
 /// モードを覚えておく。DLL もこれを読んで、タスクバーの字を決める。
 fn save_mode(mode: Mode) {
-    let value: Vec<u16> = (if mode == Mode::Daily { "daily" } else { "math" }).encode_utf16().chain([0]).collect();
+    save(w!("Mode"), if mode == Mode::Daily { "daily" } else { "math" });
+}
+
+fn save(name: PCWSTR, value: &str) {
+    let value: Vec<u16> = value.encode_utf16().chain([0]).collect();
     unsafe {
-        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, w!("Software\\mathIME"), w!("Mode"), REG_SZ.0, Some(value.as_ptr().cast()), (value.len() * 2) as u32);
+        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, w!("Software\\mathIME"), name, REG_SZ.0, Some(value.as_ptr().cast()), (value.len() * 2) as u32);
     }
 }
 
@@ -263,6 +290,6 @@ fn changes(folder: &Path) -> Option<HANDLE> {
 }
 
 fn stamp(root: &Path) -> Stamp {
-    let files = [mk_data::dict_path(root, Mode::Math), mk_data::dict_path(root, Mode::Daily), mk_data::wiki_path(root), mk_data::words_path(root), root.join("settings/habits.tsv"), mk_data::accents_path(root), keys::path(root)];
+    let files = [mk_data::dict_path(root, Mode::Math), mk_data::dict_path(root, Mode::Daily), mk_data::wiki_path(root), mk_data::words_path(root), root.join("settings/habits.tsv"), mk_data::accents_path(root), mk_data::names_path(root), mk_data::kana_path(root), keys::path(root)];
     files.iter().map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok()).collect()
 }

@@ -422,3 +422,37 @@ fn tab_predicts_in_math_mode() {
     assert_eq!(field.text(), "コホモロジーコホモロジーの");
     drop(server);
 }
+
+/// 送って空になった欄では、前に確定した文の続きと見ない。
+#[test]
+#[ignore]
+fn an_emptied_field_starts_afresh() {
+    let _one = one_at_a_time();
+    SHIFT.store(SHIFTED, Ordering::Relaxed);
+    let _server = Server::start();
+    std::thread::sleep(Duration::from_millis(500));
+    let field = Field::new();
+    field.type_text("hai");
+    let fresh = field.text();
+    field.key(ENTER);
+    let clear = || {
+        let context = field.context.clone();
+        field.edit(move |ec| unsafe {
+            let (all, mut moved) = (context.GetStart(ec)?, 0);
+            all.ShiftEnd(ec, 200, &mut moved, std::ptr::null())?;
+            all.SetText(ec, 0, &[])
+        });
+    };
+    clear();
+    field.type_text("$x$");
+    field.key(ENTER);
+    field.type_text("hai");
+    assert_ne!(field.text(), "$x$".to_string() + &fresh, "続けて打てば、式の後ろとして読む");
+    field.key(ENTER);
+    clear();
+    field.type_text("$x$");
+    field.key(ENTER);
+    clear();
+    field.type_text("hai");
+    assert_eq!(field.text(), fresh);
+}

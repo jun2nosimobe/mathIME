@@ -20,9 +20,10 @@ mk try 打鍵 [打鍵 …]                                        変換して�
 mk predict 打鍵 [打鍵 …] | -                                打鍵で始まる語の予測 (Tab) を、安い順に出す。- なら打鍵を標準入力から読む
 mk spell つづり [つづり …]                                  つづりを直した形を、近い順に出す
 mk spell つづりと正しい形.tsv                                直した形が 1 番目・3 番目までに出る割合と、文に挟んだときの割合を測る
+mk foresee [-v]                                            評価の文を 1 字ずつ打ち、打っている間に見せる予測がどれだけ当たるかを、確度の線ごとに測る
 mk why 打鍵 [出てほしい文]                                   なぜその変換になるか。出てほしい文との差を、語ごとのコストで出す
 mk rules [規則の名前]                                       規則を 1 つずつ切って、評価の文がどれだけ変わるかを測る (名前を書けば、変わる文も出す)
-mk type 打鍵                                               1 打鍵ごとの見え方 (空白は変換、最後に Enter)
+mk type 打鍵                                               1 打鍵ごとの見え方 (空白は変換、タブは予測、最後に Enter)
 mk eval [-v]                                               tests/cases.tsv と tests/regress.tsv で確かめる (-v で外れた文)
 mk live [--sweep]                                          1 打鍵ごとの見え方が、どれだけ揺れるかを測る (--sweep で係数を変える)
 mk make-cases 読み付きの文.tsv 出力.tsv                     読みから打鍵を作って、評価の文にする
@@ -62,13 +63,19 @@ fn try_keys(engine: &Engine, keys: &str) {
 fn type_keys(engine: &Engine, keys: &str) {
     let mut session = Session::default();
     let mut text = String::new();
-    for key in keys.bytes().map(|c| if c == b' ' { Key::Space } else { Key::Char(c) }).chain([Key::Enter]) {
+    for key in keys.bytes().map(|c| match c {
+        b' ' => Key::Space,
+        b'\t' => Key::Predict,
+        b'\x0b' => Key::ShiftSpace,
+        c => Key::Char(c),
+    }).chain([Key::Enter]) {
         let out = session.press(engine, key);
         text += &out.commit;
         let shown: Vec<String> = out.preedit.iter().map(|p| if p.focus { format!("[{}]", p.text) } else { p.text.clone() }).collect();
         let list = out.candidates.map_or(String::new(), |(l, at)| format!("    候補 {}: {}", at + 1, l.iter().take(9).cloned().collect::<Vec<_>>().join(" ")));
-        let preview = session.preview(engine, 4).list;
-        let preview = if preview.is_empty() { String::new() } else { format!("    窓 {}", preview.join(" ")) };
+        let preview = session.preview(engine, 4);
+        let ahead = if preview.ahead.is_empty() { String::new() } else { format!("    予測 {}", preview.ahead) };
+        let preview = if preview.list.is_empty() { ahead } else { format!("    窓 {}{ahead}", preview.list.join(" ")) };
         println!("{text}|{}{list}{preview}", shown.concat());
     }
 }
@@ -88,7 +95,7 @@ fn main() -> Result<()> {
             // - なら、打鍵を 1 行に 1 つずつ標準入力から読む (評価用)
             let lines: Vec<String> = if rest == ["-"] { std::io::stdin().lines().collect::<std::io::Result<_>>()? } else { rest.to_vec() };
             for keys in &lines {
-                let list: Vec<String> = engine.predict(keys.as_bytes(), 0, Default::default(), 18).into_iter().map(|c| c.text).collect();
+                let list: Vec<String> = engine.predict(keys.as_bytes(), 0, Default::default(), 18).into_iter().map(|g| g.candidate.text).collect();
                 println!("{keys}\t{}", list.join(" "));
             }
             Ok(())
@@ -99,6 +106,7 @@ fn main() -> Result<()> {
             rest.iter().for_each(|w| println!("{w}\t{}", engine.spellings(w, 9).join(" ")));
             Ok(())
         }
+        Some("foresee") => eval::foresee(&load()?, rest.iter().any(|a| a == "-v")),
         Some("why") if (1..=2).contains(&rest.len()) => {
             why::run(&load()?, &rest[0], rest.get(1).map(String::as_str));
             Ok(())

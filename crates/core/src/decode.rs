@@ -15,6 +15,9 @@ use crate::words::{Arc, Note, Surface};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
+/// put_first で安くする分。どの語とつなぎのコストの差よりも大きい。
+const FIRST: i32 = 100_000;
+
 /// 道の 1 歩。arc の語を足して、ここに着いた。
 struct Node {
     cost: i32,
@@ -112,8 +115,14 @@ impl Lattice {
 }
 
 impl Engine {
-    /// いちばん安い語の並び。
+    /// いちばん安い語の並び。かな 1 文字だけなら、ひらがなを先にする (lone.rs)。
     pub fn search(&self, r: &Request) -> Vec<Word> {
+        let lone = if r.fixed.is_empty() { self.lone_kana(r.keys, r.context) } else { None };
+        self.cheapest(r, lone)
+    }
+
+    /// いちばん安い語の並び。lone は、ほかの語より必ず先にするかな (kana.rs の番号)。
+    pub(crate) fn cheapest(&self, r: &Request, lone: Option<u8>) -> Vec<Word> {
         let (n, fixed, shown) = (r.keys.len(), r.fixed, r.keep);
         let mut lattice = Lattice::new(n, r.context, self.dict.ids);
         let mut arcs = Vec::new();
@@ -132,6 +141,9 @@ impl Engine {
             self.arcs_at(r, i, next_fixed, &mut arcs);
             if let Some(w) = shown.get(next_shown).filter(|w| w.start == i) {
                 self.keep_shown(r, &mut arcs, w, i);
+            }
+            if let Some(kana) = lone.filter(|_| i == 0) {
+                self.put_first(&mut arcs, r.keys, kana);
             }
             for arc in &arcs {
                 self.extend(&mut lattice, r, arc, i);
@@ -155,10 +167,28 @@ impl Engine {
         }
     }
 
+    /// かな 1 文字だけの打鍵 keys から始まる語のうち、ひらがなのものを、ほかのどれよりも安くする。無ければ (む・び) 足す。
+    pub(crate) fn put_first(&self, arcs: &mut Vec<Arc>, keys: &[u8], kana: u8) {
+        let text = crate::kana::hiragana(&[kana]);
+        let found = arcs.iter_mut().filter(|a| a.kind == Kind::Japanese && self.surface(a, keys, 0, &[]) == text);
+        if found.map(|a| a.cost -= FIRST).count() == 0 {
+            arcs.push(Arc { end: keys.len() as u32, cost: -FIRST, lid: NOUN, rid: NOUN, kind: Kind::Japanese, surface: Surface::Kana([kana, 0]), id: 0, note: Note::Kana });
+        }
+    }
+
     /// 1 打鍵前に見えていた語 w と同じ語を、少し安くする (見え方を揺らさない)。
+    /// w に続きの付いた長い語 (発見 → 発見者) も、見えていた字は変わらないので、同じだけ安くする。
     fn keep_shown(&self, r: &Request, arcs: &mut [Arc], w: &Word, i: usize) {
-        for arc in arcs.iter_mut().filter(|a| a.end as usize == w.end && a.lid == w.lid && a.rid == w.rid) {
-            if self.surface(arc, r.keys, i, r.fixed) == w.text {
+        let whole = w.kind == Kind::Japanese && w.text.chars().nth(1).is_some_and(|c| matches!(c, '\u{4E00}'..='\u{9FFF}'));
+        for arc in arcs {
+            let end = arc.end as usize;
+            let same = end == w.end && arc.lid == w.lid && arc.rid == w.rid;
+            let longer = whole && end > w.end && arc.kind == Kind::Japanese;
+            if !same && !longer {
+                continue;
+            }
+            let text = self.surface(arc, r.keys, i, r.fixed);
+            if if same { text == w.text } else { text.starts_with(&w.text) } {
                 arc.cost -= self.weights.keep;
             }
         }
@@ -221,7 +251,7 @@ impl Engine {
         // 品詞のほかに、英語か・ん の後に来られるか・4 文字以上か (英単語と空白の後) でも、つなぎのコストが変わる
         let long = arc.end as usize >= i + 4;
         let slot = arc.lid as usize * 8 + (arc.kind == Kind::English) as usize * 4 + arc.follows_open_n(i) as usize * 2 + long as usize;
-        let (cost, s) = if step.pairs.is_empty() {
+        let (cost, s) = if step.pairs.is_empty() && step.after_math == 0 {
             let m = lattice.memo[slot];
             if m.0 == lattice.stamp {
                 (m.1, m.2)

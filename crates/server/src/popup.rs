@@ -27,6 +27,10 @@ pub struct Content {
     pub at: Option<usize>,
     /// 打ったままの英字。
     pub raw: String,
+    /// 確度の高い予測。Tab で入る。
+    pub ahead: String,
+    /// 上限まで打った。
+    pub full: bool,
 }
 
 enum Order {
@@ -196,6 +200,13 @@ fn rows(content: &Content) -> Vec<Row> {
             text.insert(0, '…');
         }
         rows.push(Row { text, hint: "Shift+無変換".into(), faint: true, chosen: false, keys: COMMIT_RAW.to_vec() });
+    }
+    // 出たり消えたりしても、ほかの行が動かないように、最後に
+    if !content.ahead.is_empty() {
+        rows.push(Row { text: content.ahead.clone(), hint: "Tab".into(), faint: false, chosen: false, keys: vec![VK_TAB] });
+    }
+    if content.full {
+        rows.push(Row { text: "これ以上は打てません".into(), hint: "Enter で確定".into(), faint: false, chosen: false, keys: vec![VK_RETURN] });
     }
     rows
 }

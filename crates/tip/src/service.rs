@@ -58,6 +58,8 @@ pub struct Core {
     last: Cell<Option<u16>>,
     /// 打ち始める所の、カーソルの前の文。左側の文が分からなくなったときだけ向こうへ送り、すぐ捨てる。
     before: RefCell<String>,
+    /// カーソルの前の文を読めたことがあるか。無ければ、読めないアプリかもしれない。
+    reads: Cell<bool>,
     layout: RefCell<Option<(ITfSource, u32)>>,
     /// 下線の番号 (細い線、太い線)。
     atoms: Cell<Option<(u32, u32)>>,
@@ -225,8 +227,16 @@ impl Core {
         if looked.is_err() || secret {
             return false;
         }
-        if text.last().is_some_and(|&c| Some(c) != self.last.get()) {
+        // 前の文を読めていたアプリで何も無ければ、空の欄 (送った後のチャットなど)。読めないアプリでは、続きと見たままにする
+        let moved = match text.last() {
+            Some(&c) => Some(c) != self.last.get(),
+            None => self.reads.get(),
+        };
+        if moved {
             self.stale.set(true);
+        }
+        if !text.is_empty() {
+            self.reads.set(true);
         }
         *self.before.borrow_mut() = String::from_utf16_lossy(&text);
         let _ = self.tell_open();

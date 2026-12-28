@@ -59,15 +59,21 @@ pub fn demote(words: &mut Words, features: &[Vec<String>], counts: &str) -> usiz
     changed
 }
 
-/// 手で決めた、下げる語。「読み・表記・足すコスト」の TSV。
+/// 手で決めた、下げる語。「読み・表記・足すコスト」の TSV。コストの代わりに「消す」なら、候補にも出さない。
 pub fn lower(words: &mut Words, rules: &str) -> Result<usize, String> {
     let mut changed = 0;
     for line in rules.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
         let p: Vec<&str> = line.split('\t').map(str::trim).collect();
-        let error = || format!("demote.tsv: {line}");
+        let error = || line.to_string();
         let &[reading, text, add] = p.as_slice() else { return Err(error()) };
-        let add: i64 = add.parse().map_err(|_| error())?;
         let key = |id| (reading.to_string(), text.to_string(), id, id);
+        if add == "消す" {
+            let before = words.len();
+            words.retain(|(r, t, ..), _| (r.as_str(), t.as_str()) != (reading, text));
+            changed += before - words.len();
+            continue;
+        }
+        let add: i64 = add.parse().map_err(|_| error())?;
         words.range_mut(key(0)..=key(u16::MAX)).for_each(|(_, cost)| {
             *cost += add;
             changed += 1;
@@ -139,6 +145,61 @@ pub fn prefer(words: &mut Words, features: &[Vec<String>], rules: &str) -> Resul
     Ok(changed)
 }
 
+/// 漢字だけの形よりこれを超えて高い交ぜ書きは、辞書に入れない。小さければ、どちらもよく使う (子供・子ども)。3 割に当たる。
+const PARTLY_KANA: i64 = 420;
+/// 難しい漢字を避けたのではなく、ふだんからかなで書くもの。交ぜ書きとは見ない (先ほど・男女とも・ご覧・元気そう)。
+const PLAIN_KANA: [&str; 21] = ["お", "ご", "ひと", "ほど", "ごろ", "ごと", "とも", "たち", "さま", "しだい", "じゅう", "ひとり", "いちばん", "たくさん", "いろいろ", "けっこう", "いったん", "いったい", "いっそう", "ふだん", "そう"];
+
+/// 交ぜ書きの形でも残す語 (これを含む語も)。同じ読みの漢字は別の語で、元の漢字 (当籤・対癌) は辞書に無いものと、わざとかなで書くもの。
+const KEPT: [&str; 3] = ["当せん", "対がん", "障がい"];
+
+/// text が、漢字だけの full の 1 か所を ひらがなにした形なら、(ひらがな, 元の漢字)。漢字が残っていなければ None。
+fn partly_kana<'a>(text: &'a str, full: &'a str) -> Option<(&'a str, &'a str)> {
+    let kana = text.trim_matches(is_kanji);
+    let (head, tail) = text.split_once(kana).filter(|_| !kana.is_empty() && kana.len() < text.len())?;
+    let kanji = full.strip_prefix(head)?.strip_suffix(tail)?;
+    (kana.chars().all(|c| matches!(c, 'ぁ'..='ん')) && full.chars().all(is_kanji)).then_some((kana, kanji))
+}
+
+/// 熟語の一部をひらがなにした交ぜ書き (急きょ・破たん) を消す。漢字だけの形 (急遽) の方がはっきり多く使われるときだけで、
+/// 玉ねぎ・車いす のように交ぜ書きがふつうの語は残る。消した語と、漢字だけの形を返す。
+pub fn drop_partly_kana(words: &mut Words, features: &[Vec<String>]) -> Vec<(String, String)> {
+    let compound = |lid: u16| match &features[lid as usize][..2] {
+        [major, minor] => major == "副詞" || major == "名詞" && !matches!(minor.as_str(), "固有名詞" | "接尾" | "非自立" | "代名詞" | "数"),
+        _ => false,
+    };
+    // かなの所が、元の漢字の読みか (上の と 上野 を同じ語とみなさない)
+    let reads = |kana: &str, kanji: &str| {
+        let key = |id| (kana.to_string(), kanji.to_string(), id, id);
+        !PLAIN_KANA.contains(&kana) && words.range(key(0)..=key(u16::MAX)).next().is_some()
+    };
+    let all: Vec<_> = words.iter().filter(|(k, _)| compound(k.2) && k.1.contains(is_kanji) && !KEPT.iter().any(|w| k.1.contains(w))).collect();
+    let mut dropped = Vec::new();
+    for same in all.chunk_by(|a, b| a.0 .0 == b.0 .0) {
+        for (key, cost) in same {
+            let full = same.iter().find(|(f, c)| *c + PARTLY_KANA < **cost && partly_kana(&key.1, &f.1).is_some_and(|(kana, kanji)| reads(kana, kanji)));
+            dropped.extend(full.map(|f| ((*key).clone(), f.0 .1.clone())));
+        }
+    }
+    for (key, _) in &dropped {
+        words.remove(key);
+    }
+    dropped.into_iter().map(|(key, full)| (key.1, full)).collect()
+}
+
+/// 形容詞の語尾や「こ」に接尾が付いただけの、語でないもの (く見・な方・こ君) を消す。元の辞書に紛れていて、組 の候補に く見 が出ていた。
+pub fn drop_endings(words: &mut Words, features: &[Vec<String>]) -> usize {
+    let before = words.len();
+    words.retain(|(_, text, lid, rid), _| {
+        let (left, right) = (&features[*lid as usize], &features[*rid as usize]);
+        let mut chars = text.chars();
+        let (first, second) = (chars.next(), chars.next());
+        let ending = left.get(5).is_some_and(|f| f == "ガル接続") && first.is_some_and(|c| "くすなう".contains(c)) || left[0] == "名詞" && left.last().is_some_and(|f| f == "こ") && first == Some('こ');
+        !(ending && second.is_some_and(is_kanji) && right.get(1).is_some_and(|f| f == "接尾"))
+    });
+    before - words.len()
+}
+
 /// 同じ読みに名詞が無い記号のコスト (同じ読みの語の中でいちばん安いものとの差)。
 const SYMBOL_ALONE: i64 = 4000;
 /// 同じ読みの語がまったく無い記号のコスト。
@@ -200,4 +261,42 @@ pub fn digits(best: &mut Words) -> usize {
         }
     }
     count
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drops_bare_endings() {
+        let features: Vec<Vec<String>> = ["形容詞,自立,*,*,形容詞・アウオ段,ガル接続,*", "名詞,接尾,一般,*,*,*,*", "名詞,一般,*,*,*,*,こ"].map(|f| f.split(',').map(str::to_string).collect()).to_vec();
+        let mut words: Words = [("くみ", "く見", 0, 1), ("こくん", "こ君", 2, 1), ("かよわ", "か弱", 0, 0), ("くろ", "黒", 0, 0), ("ひろめ", "広め", 0, 1)]
+            .map(|(r, t, lid, rid)| ((r.to_string(), t.to_string(), lid, rid), 100))
+            .into();
+        assert_eq!(drop_endings(&mut words, &features), 2);
+        assert!(!words.keys().any(|k| k.1 == "く見" || k.1 == "こ君"));
+    }
+
+    #[test]
+    fn drops_partly_kana_compounds() {
+        let features: Vec<Vec<String>> = ["名詞,一般", "名詞,固有名詞", "副詞,一般"].map(|f| f.split(',').map(str::to_string).collect()).to_vec();
+        let mut words: Words = [
+            ("きゅうきょ", "急遽", 2, 3500), ("きゅうきょ", "急きょ", 2, 4300), ("きょ", "遽", 0, 9000),
+            // どちらもよく使う・交ぜ書きの方がふつう
+            ("こども", "子供", 0, 3260), ("こども", "子ども", 0, 3228), ("ども", "供", 0, 5000),
+            ("たまねぎ", "玉葱", 0, 6000), ("たまねぎ", "玉ねぎ", 0, 4500), ("ねぎ", "葱", 0, 5700),
+            // 残すと決めた語
+            ("とうせん", "当選", 0, 4125), ("とうせん", "当せん", 0, 6095), ("せん", "選", 0, 5000),
+            // 元の漢字の読みでない・人名・ふだんからかなで書くもの
+            ("うえの", "上野", 0, 100), ("うえの", "上の", 0, 2000),
+            ("あきこ", "亜紀子", 1, 100), ("あきこ", "あき子", 1, 2000), ("あき", "亜紀", 1, 100),
+            ("さきほど", "先程", 0, 100), ("さきほど", "先ほど", 0, 2000), ("ほど", "程", 0, 100),
+        ]
+        .into_iter()
+        .map(|(r, t, id, cost)| ((r.to_string(), t.to_string(), id, id), cost))
+        .collect();
+        let before = words.len();
+        assert_eq!(drop_partly_kana(&mut words, &features), [("急きょ".to_string(), "急遽".to_string())]);
+        assert_eq!(words.len(), before - 1);
+    }
 }

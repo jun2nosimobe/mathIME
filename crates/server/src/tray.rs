@@ -26,6 +26,7 @@ const LIST: usize = 2;
 const FOLDER: usize = 3;
 const SETTINGS: usize = 4;
 const MODE: usize = 5;
+const AHEAD: usize = 6;
 
 // 窓の中の部品の番号。IDOK (1) は「足す」、IDCANCEL (2) は「閉じる」
 const TEXT: i32 = 10;
@@ -168,6 +169,8 @@ unsafe fn menu(window: HWND) {
     let Ok(menu) = CreatePopupMenu() else { return };
     let daily = state(|s| s.shared.mode()) == Mode::Daily;
     let _ = AppendMenuW(menu, MF_STRING | if daily { MF_CHECKED } else { MF_UNCHECKED }, MODE, w!("日常のモード(&D)"));
+    let ahead = state(|s| s.shared.ahead());
+    let _ = AppendMenuW(menu, MF_STRING | if ahead { MF_CHECKED } else { MF_UNCHECKED }, AHEAD, w!("打っている間に予測を見せる(&P)"));
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
     for (id, text) in [(ADD, w!("単語を追加(&A)...")), (LIST, w!("自分の単語を開く(&W)")), (SETTINGS, w!("設定(&S)...")), (FOLDER, w!("辞書と設定のフォルダを開く(&F)"))] {
         let _ = AppendMenuW(menu, MF_STRING, id, text);
@@ -185,6 +188,7 @@ unsafe fn command(id: usize) {
     let root = state(|s| s.shared.root().to_path_buf());
     match id {
         MODE => state(|s| s.shared.set_mode(s.shared.mode().other())),
+        AHEAD => state(|s| s.shared.set_ahead(!s.shared.ahead())),
         ADD => open(),
         LIST => {
             let path = mk_data::words_path(&root);

@@ -157,7 +157,7 @@ impl Engine {
         let trie = self.dict.trie(Lang::English);
         let first = |node: u32| trie.entries_at(node).next().map(|e| &trie.entries[e as usize]);
         // 辞書にある語 (要旨の書き間違い reimann も入っている) は、珍しい語で、ずっとよく使う語がすぐ近くにあるときだけ
-        let known = lower.bytes().try_fold(Trie::ROOT, |n, c| trie.child(n, c)).and_then(first).map(|x| x.cost as i32);
+        let known = trie.find(Trie::ROOT, lower.bytes()).and_then(first).map(|x| x.cost as i32);
         if known.is_some_and(|cost| cost < UNCOMMON) {
             return Vec::new();
         }

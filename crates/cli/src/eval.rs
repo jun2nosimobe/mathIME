@@ -3,7 +3,7 @@
 use crate::Result;
 pub use mk_data::check::{cases, regress};
 use mk_data::check::{convert, join, normal, parallel, Case, Same};
-use mk_core::{Context, Engine, Habits, Word};
+use mk_core::{Context, Engine, Habits, Key, Session, Word};
 use std::collections::BTreeMap;
 
 /// 英字と数字の並び。日本語と英語の分かれ方が合っているかを見る。
@@ -248,6 +248,79 @@ pub fn spell(engine: &Engine, path: &str) -> Result<()> {
     for (r, (list, within)) in rows.iter().zip(lists.iter().zip(&within)) {
         if list.first().is_none_or(|x| x != r[2]) || within.iter().any(|x| x.is_none_or(|x| x >= 4)) {
             println!("{}\t{}\t{:?}\t{}", r[1], r[2], within.map(|x| x.map_or(-1, |x| x as i32 + 1)), list.join(" "));
+        }
+    }
+    Ok(())
+}
+
+/// 評価の文を 1 字ずつ打ち、打っている間に見せる予測 (Session::foresee) が、打ち終えた文の続きと合うかを、確度の線ごとに数える。
+/// 変換が正しい文だけを使う。省ける打鍵は、当たりが出たらすぐ Tab を押し、その語の続きを打たないとしたとき。
+pub fn foresee(engine: &Engine, verbose: bool) -> Result<()> {
+    const LINES: [f64; 7] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+    /// 文が多いときは、とびとびに、この数くらいを使う。
+    const ENOUGH: usize = 500;
+    #[derive(Default, Clone)]
+    struct Tally {
+        shown: usize,
+        hit: usize,
+        saved: usize,
+        /// この打鍵までは、もう Tab で入れた。
+        skip: usize,
+        wrong: Vec<(String, String)>,
+    }
+    let cases = cases()?;
+    let same = Same::load()?;
+    let cases: Vec<_> = cases.iter().filter(|c| !c.kind.starts_with("term")).collect();
+    let cases: Vec<_> = cases.iter().step_by((cases.len() / ENOUGH).max(1)).collect();
+    let got = parallel(&cases, |c| {
+        let done = convert(engine, &c.keys);
+        if same.normal(&join(&done)) != same.normal(&c.want) {
+            return None;
+        }
+        let mut tallies = vec![Tally::default(); LINES.len()];
+        let mut session = Session::default();
+        for (i, b) in c.keys.bytes().enumerate() {
+            let out = session.press(engine, if b == b' ' { Key::Space } else { Key::Char(b) });
+            // 空白で確定したら、位置が合わなくなる
+            if !out.commit.is_empty() {
+                break;
+            }
+            let prospects: Vec<_> = session.prospects(engine).collect();
+            for (t, least) in tallies.iter_mut().zip(LINES) {
+                let Some((start, f)) = prospects.iter().find_map(|(start, list)| Some((*start, mk_core::foresee::choose(list, least)?))) else { break };
+                t.shown += 1;
+                let text = &f.guess.candidate.text;
+                let from = done.iter().position(|w| w.start == start).unwrap_or(done.len());
+                if join(&done[from..]).starts_with(text.as_str()) {
+                    t.hit += 1;
+                    let mut length = 0;
+                    let end = done[from..].iter().find(|w| {
+                        length += w.text.len();
+                        length >= text.len()
+                    });
+                    if let Some(end) = end.filter(|w| i >= t.skip && w.end > i + 2) {
+                        (t.saved, t.skip) = (t.saved + end.end - i - 2, end.end);
+                    }
+                } else if !t.wrong.iter().any(|w| w.1 == *text) {
+                    t.wrong.push((c.keys[..=i].to_string(), text.clone()));
+                }
+            }
+        }
+        Some((c.keys.len(), tallies))
+    });
+    let got: Vec<_> = got.into_iter().flatten().collect();
+    let keys: usize = got.iter().map(|g| g.0).sum();
+    println!("確度の線   見える打鍵   当たり   1 文あたりの外れ (種類)   省ける打鍵");
+    for (n, least) in LINES.iter().enumerate() {
+        let sum = |f: fn(&Tally) -> usize| got.iter().map(|g| f(&g.1[n])).sum::<usize>();
+        let share = |a: usize, b: usize| 100.0 * a as f64 / b.max(1) as f64;
+        let (shown, wrong) = (sum(|t| t.shown), sum(|t| t.wrong.len()));
+        println!("{least:.1}        {:5.1}%       {:5.1}%     {:.2}                       {:.1}%", share(shown, keys), share(sum(|t| t.hit), shown), wrong as f64 / got.len() as f64, share(sum(|t| t.saved), keys));
+        if verbose && *least == 0.6 {
+            for (keys, text) in got.iter().flat_map(|g| &g.1[n].wrong).step_by((wrong / 50).max(1)) {
+                let tail: String = keys.chars().rev().take(18).collect::<Vec<_>>().into_iter().rev().collect();
+                println!("    {tail} … {text}");
+            }
         }
     }
     Ok(())

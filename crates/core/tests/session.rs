@@ -110,12 +110,12 @@ fn space_after_english_commits_with_a_space() {
     assert!(!run(" ").last.handled);
 }
 
-/// 英単語と空白の後は、4 文字以上の英単語に寄せる (etale site)。短い語 (to) は寄せない (nef とは)。
+/// 英単語と空白の後は、4 文字以上の英単語に寄せる (etale site)。短い語 (of) は寄せない (nef とは)。
 #[test]
 fn english_after_english_and_space() {
     assert_eq!(after("konna"), "|こんな");
     assert_eq!(after("derived konna"), "derived |konna");
-    assert_eq!(after("de konna"), "de |こんな");
+    assert_eq!(after("of konna"), "of |こんな");
 }
 
 /// 打ちかけのローマ字で終わる英単語 (sheaf の f) は、かなと打ちかけのままにしない。
@@ -128,21 +128,28 @@ fn english_ending_in_unfinished_romaji() {
 
 #[test]
 fn space_after_japanese_converts() {
+    // やり直しても見えているものが変わらないので、すぐ 2 位になる
     let app = run("kennnoteigi ");
-    assert_eq!((app.preedit().as_str(), app.focus()), ("圏の定義", "圏の"));
+    assert_eq!((app.preedit().as_str(), app.focus()), ("県の定義", "県の"));
     let (list, at) = app.last.candidates.unwrap();
-    assert_eq!((list[0].as_str(), at), ("圏の", 0));
-    assert_eq!(after("kennnoteigi  <enter>"), "県の定義|");
+    assert_eq!((list[0].as_str(), at), ("圏の", 1));
+    assert_eq!(after("kennnoteigi <enter>"), "県の定義|");
     assert_eq!(after("kennnoteigi 2<enter>"), "県の定義|");
-    assert_eq!(after("kennnoteigi  <s-space><enter>"), "圏の定義|");
+    assert_eq!(after("kennnoteigi <s-space><enter>"), "圏の定義|");
     assert_eq!(run("kennnoteigi <right>").focus(), "定義");
+    // → なら、何も変えずに最初の文節を選ぶ
+    assert_eq!((run("kennnoteigi<right>").focus(), after("kennnoteigi<right>").as_str()), ("圏の", "|圏の定義"));
+    // 手で選んだ文節は変えずに、次の文節を選ぶ
+    assert_eq!(after("kennno teigi"), "|県の定義");
+    let app = run("kennno teigi ");
+    assert!(app.preedit().starts_with("県の") && app.focus() != "県の" && app.focus() != "定義", "{}", app.preedit());
     assert_eq!(run("kennnoteigi<left>").focus(), "定義");
 }
 
 #[test]
 fn chosen_clauses_survive_more_typing() {
-    assert_eq!(after("kennno  teigi"), "|県の定義");
-    assert_eq!(after("kennno  teigi<bs><bs><bs>"), "|県の");
+    assert_eq!(after("kennno teigi"), "|県の定義");
+    assert_eq!(after("kennno teigi<bs><bs><bs>"), "|県の");
     assert_eq!(after("kennno <esc>"), "|圏の");
     assert_eq!(after("kennno<esc>"), "|");
 }
@@ -337,8 +344,8 @@ fn tab_predicts_from_the_other_dictionary() {
     let source = DictSource { japanese: vec![], english: vec![], classes: vec![], matrix: vec![], pairs: vec![], phrases };
     let before = engine.predict(b"kenn", 0, Default::default(), 9);
     engine.extra = Some(Dict::from_bytes(&source.build().unwrap()).unwrap());
-    let texts: Vec<String> = engine.predict(b"kenn", 0, Default::default(), 9).into_iter().map(|c| c.text).collect();
-    assert_eq!(before.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["圏論", "圏論的"]);
+    let texts: Vec<String> = engine.predict(b"kenn", 0, Default::default(), 9).into_iter().map(|g| g.candidate.text).collect();
+    assert_eq!(before.iter().map(|g| g.candidate.text.as_str()).collect::<Vec<_>>(), ["圏論", "圏論的"]);
     assert_eq!(texts, ["圏論基礎論", "圏論", "圏論的"]);
     let words = engine.decode(b"kennronnkisoronn", Default::default(), &[], true);
     assert_ne!(words.iter().map(|w| w.text.as_str()).collect::<String>(), "圏論基礎論");
@@ -381,7 +388,7 @@ fn suggests_spellings() {
     let at = |text: &str| list.iter().position(|t| t == text).unwrap();
     assert!(at("derived") <= 3, "{list:?}");
     // 途中まででも、Tab なら補う
-    assert_eq!(engine.predict(b"derrive", 0, Default::default(), 9)[0].text, "derived");
+    assert_eq!(engine.predict(b"derrive", 0, Default::default(), 9)[0].candidate.text, "derived");
 }
 
 /// 日常のモードでは、Tab はこれまでどおり、確定してアプリに渡す。
@@ -396,4 +403,288 @@ fn tab_passes_through_in_daily_mode() {
     app.press(&engine, Key::Predict);
     assert!(!app.last.handled);
     assert_eq!(app.text, "圏");
+}
+
+/// 確度の高い予測は、打っている間に見せる。Tab で入るのは、見せたもの。
+#[test]
+fn foresees_only_what_is_sure() {
+    let ahead = |keys: &str| run(keys).session.preview(&engine(), 4).ahead;
+    assert_eq!(ahead("deriv"), "derived");
+    assert_eq!(after("deriv<tab><enter>"), "derived|");
+    // 前の語の続きからも。大文字は大文字のまま
+    assert_eq!(ahead("kennnoDeriv"), "Derived");
+    assert_eq!(after("kennnoDeriv<tab><enter>"), "圏のDerived|");
+    // 打ち始め・打ち終えた語・ほかの語 (京都・共変) と決まらないとき・変換中は出さない
+    for keys in ["der", "derived", "kyou", "deriv<tab>", "kennno "] {
+        assert_eq!(ahead(keys), "", "{keys}");
+    }
+    let mut daily = engine();
+    daily.math = None;
+    let mut app = App::default();
+    "deriv".bytes().for_each(|c| app.press(&daily, Key::Char(c)));
+    assert_eq!(app.session.preview(&daily, 4).ahead, "");
+}
+
+/// Tab で入れた語は、続けて打って、もう一度 Tab を押しても残る。
+#[test]
+fn predicts_again_after_a_prediction() {
+    assert_eq!(after("kyouhenka<tab>kenro<tab>"), "|共変関手圏論");
+    assert_eq!(after("kyouhenka<tab>noderi<tab><enter>"), "共変関手のderived|");
+    // 入れた語の打鍵と合わせると、けんろんてき で始まる
+    assert_eq!(after("kenro<tab>nte<tab>").chars().take(3).collect::<String>(), "|圏論");
+    assert_eq!(after("kenro<tab>n<tab><tab>").chars().take(3).collect::<String>(), "|圏論");
+}
+
+/// 予測を選んでいる途中の Space は、確定して空白を入れる。次の候補は Tab と ↓。
+#[test]
+fn space_after_a_prediction_commits_with_a_space() {
+    assert_eq!(after("teiginokenn<tab> "), "定義の圏論 |");
+    assert_eq!(after("teiginokenn<tab><tab> "), "定義の圏論的 |");
+    // 英単語なら、次の英単語にも寄せる
+    assert_eq!(after("deriv<tab> konna"), "derived |konna");
+    // 続けて打った後と、ほかの文節へ移った後は、ふつうの変換
+    assert!(after("kyouhe<tab>no ").starts_with('|'));
+    assert!(after("kennnokyouhe<tab><left> ").starts_with('|'));
+}
+
+/// Tab で入れた語は、全体を打ったのと同じになる。
+#[test]
+fn predictions_complete_the_keys_too() {
+    let raw = |script: &str| run(script).session.preview(&engine(), 4).raw;
+    assert_eq!(raw("kyouhe<tab>"), "kyouhenkanshu");
+    assert_eq!(raw("kyouhenk<tab>"), "kyouhenkanshu");
+    // ん の n 1 つの後に母音が続いても、読みが変わらない・候補を替えると打鍵も替わる
+    assert_eq!((after("kennr<tab>").as_str(), raw("kennr<tab>").as_str()), ("|圏論", "kennronn"));
+    assert_eq!((after("kennr<tab><tab>").as_str(), raw("kennr<tab><tab>").as_str()), ("|圏論的", "kennronteki"));
+    assert_eq!(raw("derivd<tab>"), "");
+    // 続けて打っても、1 字消しても、カタカナにしても、全体の読みから
+    assert_eq!(after("kyouhe<tab><f7>"), "|キョウヘンカンシュ");
+    assert_eq!(after("kyouhe<tab>no<enter>"), "共変関手の|");
+    assert_eq!(after("kennr<tab><tab>n<bs><bs><f6>"), "|けんろんて");
+    // Backspace と Esc は、予測の前の打鍵に戻す
+    for back in ["kyouhe<tab><bs>", "kyouhe<tab><tab><esc>"] {
+        assert_eq!((after(back), raw(back).as_str()), (after("kyouhe"), "kyouhe"), "{back}");
+    }
+    // ほかの文節へ移って戻ると、ふつうの候補
+    assert_eq!(after("kennnokyouhe<tab><left><right><enter>"), "圏の共変関手|");
+    assert_eq!(raw("kennnokyouhe<tab><left><esc>"), "kennnokyouhenkanshu");
+}
+
+/// 頭に + を付けた修飾付きの語は、打つだけで付く。Space で、そのまま確定して空白が入る。
+#[test]
+fn some_accented_words_need_no_choice() {
+    let mut engine = engine();
+    engine.math.as_mut().unwrap().accents = mk_core::Accents::parse("+étale\nČech").0;
+    let press = |keys: &str, then: &[Key]| {
+        let mut app = App::default();
+        for key in keys.bytes().map(Key::Char).chain(then.iter().copied()) {
+            app.press(&engine, key);
+        }
+        (app.session.preview(&engine, 4).list, app.text + "|" + &app.last.preedit.iter().map(|p| p.text.as_str()).collect::<String>())
+    };
+    assert_eq!(press("etale", &[Key::Space]).1, "étale |");
+    assert_eq!(press("kennnoEtale", &[Key::Enter]).1, "圏のÉtale|");
+    assert_eq!(press("etale", &[]).0[..2], ["étale", "etale"]);
+    assert_eq!(press("etale", &[Key::Down, Key::Enter]).1, "etale|");
+    assert_eq!(press("etale", &[Key::Raw, Key::Enter]).1, "etale|");
+    assert_eq!(press("\\'etale", &[Key::Enter]).1, "\\'etale|");
+    // 印の無い語は、これまでどおり候補に出るだけ
+    assert_eq!(press("Cech", &[Key::Space]).1, "Cech |");
+}
+
+/// かな 1 文字だけなら、ひらがなが 1 番目。漢字の後ろに送り仮名だけを打ち足しても、漢字にならない。
+#[test]
+fn a_single_kana_stays_hiragana() {
+    let engine = engine();
+    let typed = |left: &str, keys: &str| {
+        let mut s = Session::default();
+        s.read_before(&engine, left);
+        let mut out = Output::default();
+        for c in keys.bytes() {
+            out = s.press(&engine, Key::Char(c));
+        }
+        let shown: String = out.preedit.iter().map(|p| p.text.as_str()).collect();
+        // 変換を始めても、1 番目はそのまま
+        let (list, _) = s.press(&engine, Key::Space).candidates.unwrap();
+        assert_eq!(list[0], shown, "{left}+{keys}");
+        shown
+    };
+    for (left, keys, want) in [("", "ku", "く"), ("書", "ku", "く"), ("読", "mu", "む"), ("選", "bi", "び"), ("ので,", "ha", "は"), ("$x$", "ka", "か")] {
+        assert_eq!(typed(left, keys), want, "{left}+{keys}");
+    }
+}
+
+/// Shift+Space は、読み直しても見えているものが変わらなければ 2 位を、変われば 1 位を見せる。続けて押すと次へ進む。
+#[test]
+fn shift_space_goes_to_the_next_candidate() {
+    let list = run("ken ").last.candidates.unwrap().0;
+    let shown = |script: &str| run(script).focus().to_string();
+    assert_eq!(shown("ken"), "");
+    assert_eq!(after("ken"), format!("|{}", list[0]));
+    assert_eq!(shown("ken<s-space>"), list[1]);
+    assert_eq!(shown("ken<s-space><s-space>"), list[2]);
+    // 英語と見えていたものは、日本語として読んだ 1 位
+    assert_eq!(after("take"), "|take");
+    assert_eq!(after("take<s-space>"), "|たけ");
+    // 見えているものは一覧の 1 位に置く。途中にあると、上位の候補を飛ばしてしまう
+    assert_eq!(run("take<s-space>").last.candidates.unwrap().1, 0);
+    // 前に数式があれば、日本語の最初の文節を選ぶ
+    assert_eq!(after("$x$ken<s-space>"), format!("|$x${}", list[1]));
+    // ↑ は戻る。戻った後も、Shift+Space は進む
+    assert_eq!(shown("ken<s-space><up>"), list[0]);
+    assert_eq!(shown("ken<s-space><up><s-space>"), list[1]);
+    // Space で進めた後と、Space で始めた変換では、戻る
+    assert_eq!(shown("ken<s-space> <s-space>"), list[1]);
+    assert_eq!(shown("ken  <s-space>"), list[1]);
+}
+
+/// 見えていた語に続きの付いた長い語も、見えていた語と同じだけ優先する。発見 を保とうとして、発見者 が 発見 + 射 に負けない。
+#[test]
+fn a_shown_word_may_grow() {
+    let entry = |reading: &str, text: &str, cost| SourceEntry { reading: reading.into(), text: text.into(), cost, lid: 1, rid: 1 };
+    let japanese = vec![entry("はっけん", "発見", 100), entry("しゃ", "射", 100), entry("はっけんしゃ", "発見者", 150)];
+    let source = DictSource { japanese, english: vec![], classes: vec![0; 2645], matrix: vec![0; 2645 * 2645], pairs: vec![], phrases: vec![] };
+    let engine = Engine::new(Dict::from_bytes(&source.build().unwrap()).unwrap());
+    let mut app = App::default();
+    "hakkennsha".bytes().for_each(|c| app.press(&engine, Key::Char(c)));
+    assert_eq!(app.preedit(), "発見者");
+}
+
+#[test]
+fn a_stuck_key_stops_at_the_limit() {
+    let engine = engine();
+    let mut app = run(&"a".repeat(299));
+    assert!(!app.session.preview(&engine, 4).full);
+    app.press(&engine, Key::Char(b'a'));
+    assert!(app.session.preview(&engine, 4).full);
+    // 超えた文字は、アプリにも渡さず、見えているものも変えない
+    let shown = app.preedit();
+    for c in *b"ka1$ " {
+        app.press(&engine, Key::Char(c));
+        assert!(app.last.handled);
+        assert_eq!((app.preedit(), app.text.as_str()), (shown.clone(), ""));
+    }
+    // 消せば、また打てる
+    app.press(&engine, Key::Backspace);
+    assert!(!app.session.preview(&engine, 4).full);
+    app.press(&engine, Key::Char(b'a'));
+    assert_eq!(app.preedit(), shown);
+    // Esc で全部消え、Enter で全部入る
+    let mut other = run(&"a".repeat(400));
+    other.press(&engine, Key::Esc);
+    assert_eq!((other.preedit(), other.text.as_str(), other.session.is_composing()), (String::new(), "", false));
+    app.press(&engine, Key::Enter);
+    assert_eq!(app.text, shown);
+}
+
+#[test]
+fn long_formulas_do_not_count() {
+    let engine = engine();
+    let formula = format!("${}$", "x+".repeat(200));
+    let mut app = run(&formula);
+    app.press(&engine, Key::Char(b'a'));
+    assert!(!app.session.preview(&engine, 4).full);
+    app.press(&engine, Key::Enter);
+    assert!(app.text.starts_with(&formula) && app.text.len() > formula.len(), "{}", app.text);
+    assert_eq!(run(&format!("${}", "x".repeat(1200))).preedit().len(), 1000);
+}
+
+/// 名前は、それで始まる派生語 (Riemannian) より先に出す。
+#[test]
+fn names_come_before_their_derivatives() {
+    let mut engine = engine();
+    engine.user.add("riemannian", "riemannian", 3500);
+    let ahead = |engine: &Engine, keys: &str| {
+        let mut s = Session::default();
+        keys.bytes().for_each(|c| drop(s.press(engine, Key::Char(c))));
+        let ahead = s.preview(engine, 4).ahead;
+        (ahead, s.press(engine, Key::Predict).candidates.map_or(Vec::new(), |c| c.0))
+    };
+    assert_eq!(ahead(&engine, "riema").0, "riemannian");
+    let (names, errors) = mk_core::Names::parse("Riemann\t4500\tリーマン\nGalois\t4500\tガロア\nPoincare\t4700\nTate\t5100");
+    assert!(errors.is_empty());
+    let math = engine.math.as_mut().unwrap();
+    math.names = names;
+    math.accents = mk_core::Accents::parse("+Poincaré").0;
+    for keys in ["riem", "riema", "rieman"] {
+        let (window, list) = ahead(&engine, keys);
+        assert_eq!((window.as_str(), &list[..2]), ("Riemann", &["Riemann".to_string(), "riemannian".to_string()][..]), "{keys}");
+    }
+    // もう見えているものは出さない
+    assert_eq!(ahead(&engine, "Riemann").0, "");
+    assert_eq!(ahead(&engine, "gar").1[0], "ガロア");
+    // かなに読めるつづりは、全体を打っても名前が出る
+    assert_eq!(ahead(&engine, "tate").1[0], "Tate");
+    // 修飾は付けて出し、続けて打っても残る
+    assert_eq!(ahead(&engine, "poinc").0, "Poincaré");
+    let mut app = App::default();
+    for key in [Key::Char(b'p'), Key::Char(b'o'), Key::Char(b'i'), Key::Char(b'n'), Key::Predict, Key::Char(b'n'), Key::Char(b'o'), Key::Enter] {
+        app.press(&engine, key);
+    }
+    assert_eq!(app.text, "Poincaréの");
+}
+
+/// 漢字でもひらがなでも書く語は、打っている間はひらがなで見せ、Space を押すと、いつもの順の候補から選ぶ。
+#[test]
+fn shows_kana_until_converted() {
+    let mut source = common::source();
+    source.japanese.extend([("いう", "言う", 100), ("いう", "いう", 600), ("いう", "云う", 900), ("とり", "取り", 100), ("なおす", "直す", 100), ("いっ", "言っ", 100)].map(|(r, t, cost)| SourceEntry {
+        reading: r.into(),
+        text: t.into(),
+        cost,
+        lid: common::NOUN,
+        rid: common::NOUN,
+    }));
+    let mut engine = Engine::new(Dict::from_bytes(&source.build().unwrap()).unwrap());
+    let (table, errors) = mk_core::KanaFirst::parse("# 説明\n言う\tいう\t五段\n取る\tとる\t五段\n圏\tほか\t名詞\n");
+    assert!(errors.is_empty());
+    engine.kana_first = table;
+    let run = |keys: &[Key]| {
+        let mut app = App::default();
+        keys.iter().for_each(|&k| app.press(&engine, k));
+        app
+    };
+    let typed = |keys: &str| keys.bytes().map(Key::Char).collect::<Vec<_>>();
+    let with = |keys: &str, more: &[Key]| run(&[typed(keys), more.to_vec()].concat());
+    assert_eq!(with("iu", &[]).preedit(), "いう");
+    assert_eq!(with("iu", &[Key::Enter]).text, "いう");
+    // 活用した形も。っ は後ろの子音で決まる。読みが違えば (圏 = ほか) 変えない
+    assert_eq!(with("itte", &[]).preedit(), "いって");
+    assert_eq!(with("kenn", &[]).preedit(), "圏");
+    // Space の 1 回目で漢字、続けて押すと次の候補。Esc で打つのに戻れば、またひらがな
+    assert_eq!(with("iu", &[Key::Space]).preedit(), "言う");
+    assert_eq!(with("iu", &[Key::Space, Key::Space]).preedit(), "いう");
+    assert_eq!(with("iu", &[Key::Space, Key::Esc]).preedit(), "いう");
+    // Space で漢字にしたものは、続けて打っても変わらない
+    let mut keys = typed("iu");
+    keys.push(Key::Space);
+    keys.extend(typed("noiu"));
+    assert_eq!(run(&keys).preedit(), "言うのいう");
+    // ↓ は、見えている形の次から
+    let app = with("iu", &[Key::Down]);
+    assert_eq!((app.preedit().as_str(), app.last.candidates.unwrap().0[0].as_str()), ("言う", "いう"));
+    // 別の漢字の動詞とつながるときは、交ぜ書き (とり直す) にしない
+    assert_eq!(with("torinaosu", &[]).preedit(), "取り直す");
+    assert_eq!(with("tori", &[]).preedit(), "とり");
+    // 読めない行は知らせる
+    assert_eq!(mk_core::KanaFirst::parse("言う\tいう\n見る\tみる\t五十段").1.len(), 2);
+}
+
+/// 助詞などでないかなの切れ端と、漢字の語をつないだもの (きょ圏) は、候補に出さない。
+#[test]
+fn leaves_out_patched_candidates() {
+    let mut source = common::source();
+    source.japanese.extend([("きょけん", "許圏", 100), ("かけん", "可圏", 100), ("か", "か", 100), ("なけん", "名圏", 100)].map(|(r, t, cost)| SourceEntry { reading: r.into(), text: t.into(), cost, lid: common::NOUN, rid: common::NOUN }));
+    let engine = Engine::new(Dict::from_bytes(&source.build().unwrap()).unwrap());
+    let candidates = |keys: &str| {
+        let mut app = App::default();
+        keys.bytes().for_each(|c| app.press(&engine, Key::Char(c)));
+        app.press(&engine, Key::Space);
+        app.last.candidates.unwrap().0
+    };
+    let has = |keys: &str, text: &str| candidates(keys).iter().any(|c| c == text);
+    assert!(has("kyokenn", "許圏") && has("kyokenn", "きょけん") && !has("kyokenn", "きょ圏"));
+    // 頭の 1 文字のかなは、コストの差が小さくても出さない。助詞は残す
+    assert!(has("kakenn", "可圏") && !has("kakenn", "か圏"));
+    assert!(has("nakenn", "な圏"));
 }
